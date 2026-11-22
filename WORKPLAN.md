@@ -4,7 +4,7 @@ Where the project is going. Completed work is recorded in
 [WORKLOG.md](WORKLOG.md), and the approved scope is in
 [documents/proposal.md](documents/proposal.md).
 
-**Last updated:** September 30, 2026
+**Last updated:** November 22, 2026
 
 ## Status
 
@@ -12,17 +12,17 @@ Where the project is going. Completed work is recorded in
 | --- | --- | --- |
 | Written proposal | Sept 15, 2026 | Submitted |
 | Data acquired and cleaned | Sept 28, 2026 | **Done, four days early** |
-| Modeling table and baselines | Oct 19, 2026 | **Modeling table done. Baselines not started** |
-| Midterm presentation and report | **Oct 20, 2026** | Not started |
-| Model trained, tuned, audited | Nov 9, 2026 | Not started |
-| Final evaluation and draft report | Nov 30, 2026 | Not started |
-| Final report and presentation | Week of Dec 1, 2026 | Not started |
+| Modeling table and baselines | Oct 19, 2026 | Done |
+| Midterm presentation and report | Oct 20, 2026 | **Done. Report 49/50, presentation 25/25** |
+| Model trained, tuned, audited | Nov 9, 2026 | **Done Nov 21.** Six models tuned on the same time folds, LightGBM chosen |
+| Final evaluation and draft report | Nov 30, 2026 | **Final evaluation done Nov 22.** Draft report not started |
+| Final report and presentation | **Dec 8, 2026** | Not started |
 
-Only two class meetings fall between now and the midterm presentation, because
-October 13 is fall break. The midterm rubric was posted September 29: 12 to 15
-minutes including Q&A, at least five statistical analyses in the EDA, a
-no-training baseline, one trained model, and future work plus problems and
-challenges.
+**All code is done as of November 22, 2026.** What remains is the final report
+and the presentation. The final rubric was posted November 4: the report extends
+the midterm report and adds Experiments, Discussion and Future Work; the
+presentation is 12 to 15 minutes including Q&A, every member speaks, and timing
+is now graded.
 
 ## Who owns what
 
@@ -37,26 +37,59 @@ The remaining work is split three ways. Recorded September 27, 2026.
 Column meanings, dataset sizes and what to drop before fitting are in
 [documents/data_card.md](documents/data_card.md). Read it before loading the data.
 
-## Current phase: EDA and baselines
+## Current phase: final report and presentation
 
-The modeling table is built. What remains in this milestone is EDA and the two
-baselines, which can run in parallel.
+### Where the code stands
 
-| # | Task | Owner | State |
+The seven-step code plan from November 10 is complete.
+
+| # | Step | Owner | State |
 | --- | --- | --- | --- |
-| 1 | Aggregate each drive's history into one row per drive per 30-day window | Tyler | Done, `scripts/build_modeling_table.py` |
-| 2 | Construct the label: failure within the following 30 days | Tyler | Done |
-| 3 | Chronological, drive-grouped train/test split | Tyler | Done, see D2 |
-| 4 | Keep all positives, sample negatives at 20:1 | Tyler | Done, training split only |
-| 5 | Baseline 1: the threshold rule operators use today, any non-zero SMART 5 | Mrgaj | Not started |
-| 6 | Baseline 2: logistic regression on the populated attributes | Mrgaj | Not started |
-| 7 | Hold out an unsampled, true-prevalence slice for recalibration | Tyler | Done, `modeling_calib.parquet` |
-| 8 | EDA on the modeling table (train and calib only, not test) | Hashim | Done |
+| 1 | Tune logistic regression | Mrgaj | Done |
+| 2 | Build and tune LightGBM | Mrgaj | Done; grid widened and rerun Nov 21 |
+| 3 | Score every untuned model on the same 4 time folds | Everyone | Done |
+| 4 | Widen searches whose best value sits on a grid edge | Hashim, Tyler | Done; random forest and XGBoost rerun on the current data Nov 21 |
+| 5 | Score each tuned model once on calib, save `<model>_calib_preds.csv` | Everyone | Done |
+| 6 | Compare on calib, pick the best | Tyler | Done, `Models/Comparison/MODEL COMPARISON.ipynb`: LightGBM |
+| 7 | Calibrate the chosen model and score test once | Tyler | Done, `Models/Final_Evaluation/final_evaluation.ipynb` |
 
-**Closed September 27, 2026: four SSD models had got past the SSD filter**, 500
-training rows and 870 calibration rows. The filter was fixed and the pipeline
-rebuilt the same day. No SSD model remains in any file, verified September 30.
-Nothing needs dropping at load time.
+Also done: the decision tree read-out (section 8 of its notebook) and
+permutation importance for LightGBM
+(`Models/Final_Evaluation/feature_importance.ipynb`).
+
+**Headline results, for the report:**
+
+| | Calibration (Nov to Dec 2024) | Test (2025) |
+| --- | --- | --- |
+| LightGBM PR-AUC | 0.1183 | 0.1088 (95% interval 0.099 to 0.118) |
+| SMART 5 rule PR-AUC | 0.0073 | 0.0068 |
+| Failures caught at the rule's own budget, LightGBM against rule | 72.3% against 50.3% | 69.0% against 52.5% |
+| Precision at 1 replacement per 1,000 | 22.2% | 20.4% |
+
+**Figures ready for the report and slides:** `Models/Comparison/` holds PR-AUC
+with intervals and failures caught by budget (calib);
+`Models/Final_Evaluation/` holds failures caught by budget (2025), the
+calibration curve (calib and test) and LightGBM permutation importance.
+
+### What remains
+
+Assignments as sent to the team on November 5, 2026.
+
+| Task | Owner | State |
+| --- | --- | --- |
+| Create `final_report.md` from the midterm report | Tyler | Not started |
+| Revise each midterm section and state where the project changed course | Section authors | Not started |
+| Experiments section | Mrgaj | Not started |
+| Future Work section | Hashim | Not started |
+| Discussion section (why LightGBM won, what cannot be concluded) | Everyone | Not started |
+| Figures, export to `final_report.pdf`, Blackboard upload | Tyler | Not started |
+| AI-use disclosure | Everyone | Not started |
+| Slides (about 10 to 14), split the talk, rehearse with a timer, commit `final_slides.pdf` | Everyone | Not started, target Dec 6 |
+| Weekly commits and `WORKLOG.md` entries | Everyone | Ongoing |
+
+**The final report must be written by the team, not generated by AI** (syllabus
+component list), and grading depends on being able to defend the work verbally
+in class.
 
 ### The modeling table
 
@@ -139,11 +172,14 @@ until they are corrected.
 
 `modeling_calib.parquet` exists for this and nothing else. Fit on train, then
 calibrate the fitted model against calib, which is at true prevalence.
-`sklearn.calibration.CalibratedClassifierCV` with `cv="prefit"` is the tool.
+`sklearn.calibration.CalibratedClassifierCV` is the tool. **`cv="prefit"` was
+removed in scikit-learn 1.9 (the version in `.venv`):** wrap the fitted model in
+`sklearn.frozen.FrozenEstimator` instead, which keeps it unchanged while only the
+calibrator is fit.
 
 **Validate the calibration before relying on it**, per risk 2 in the proposal. If
 it does not transfer, drop probability claims and report rank-based precision and
-recall at budget only.
+recall at budget only. **Done November 22: it transferred in part. See D6.**
 
 ### Do not touch the test set until the end
 
@@ -192,6 +228,32 @@ risk 1. **The proposal's Data section needs correcting in the midterm report:** 
 implies the literature-supported attributes all exceed 97% coverage, which holds
 for SMART 5, 9, 194, 197 and 198 and does not hold for 187 and 188.
 
+**D4. LightGBM is the final model.** Decided November 21, 2026, by a rule set
+out in `Models/Comparison/MODEL COMPARISON.ipynb` section 6 before its bootstrap
+ran. LightGBM led on calib PR-AUC but was statistically tied with XGBoost and the
+random forest (paired bootstrap, 1,000 draws), so the tie was broken on time-CV
+PR-AUC, where LightGBM also led. It is the best-supported choice, not a clear
+winner, and the report should say so.
+
+**D5. Sigmoid calibration, not isotonic.** Decided November 22, 2026. Lower
+out-of-fold Brier score on calib (0.001028 against 0.001035), two parameters
+instead of a step function, and it keeps the ranking intact (isotonic collapsed
+the scores to 170 distinct values).
+
+**D6. Probabilities are reported, with their limit stated.** Decided November
+22, 2026. On 2025 the calibrated probabilities beat a constant on Brier score
+but expected 23% more failures than happened, almost all in the top decile. The
+report presents ranking metrics as the primary result, reports the
+probabilities as useful for ranking and rough sizing but not for promising an
+expected number of failures, and names periodic recalibration on recent months
+as future work.
+
+**D7. Feature importance on the chosen model only, and no anomaly detection
+pass.** Decided November 21 and November 10, 2026. The rubric asks why the best
+model won, not for importance on every model; permutation importance is
+measured on LightGBM. Isolation Forest was mentioned in class but is not in the
+final rubric.
+
 ## Risks being actively watched
 
 Full statements, mitigations and fallbacks are in the proposal. Current state:
@@ -199,8 +261,10 @@ Full statements, mitigations and fallbacks are in the proposal. Current state:
 1. **Missing SMART columns tracking manufacturer rather than chance.** Now
    concrete rather than hypothetical: SMART 187 and 188 sit at 35% coverage,
    which is a manufacturer split, not random missingness. See D3.
-2. **Class imbalance and recalibration transfer.** Not yet testable. Needs the
-   modeling table.
+2. **Class imbalance and recalibration transfer. Tested November 22, 2026:
+   partial transfer.** Calibrated on Nov to Dec 2024, the model's probabilities
+   over-predict 2025 failures by 23%, concentrated in the highest-risk decile.
+   Ranking is unaffected. See D6.
 3. **Distribution shift between training years and the test year. Measured
    September 24, 2026, and it is real.** The failure rate per drive-day falls
    steadily across the three years:
@@ -222,10 +286,12 @@ Full statements, mitigations and fallbacks are in the proposal. Current state:
    adjacent in time. Calibrating against the full training span would have
    imported the 2023 base rate and biased every predicted probability upward.
 
-   **Still to check:** the drive model mix. The fleet holds 72 distinct hard drive models
-   across the three years and turns over constantly, so train/test model overlap
-   needs checking before any result is final, and performance should be broken out
-   by model where sample size allows.
+   **Drive model mix, checked November 22, 2026.** Drive models never seen in
+   training make up 2.2% of test windows and 147 of its 3,722 failures. LightGBM
+   catches 22.4% of those failures at the rule's budget, against 70.9% on
+   familiar models (the rule catches 10.2%). By vendor, LightGBM beats the rule
+   everywhere; Toshiba is the weakest for both. This belongs in the report's
+   limitations.
 
    **For the report:** this belongs in the results section as a property of the
    data, not as a caveat at the end. It is the clearest evidence that the

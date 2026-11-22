@@ -3,6 +3,105 @@
 What actually got done, newest week first. One entry per week, per person.
 Forward-looking plans live in [WORKPLAN.md](WORKPLAN.md).
 
+## Week of November 16 to 22, 2026
+
+### Tyler Katz
+
+- **November 21: reviewed the four teammate model notebooks** (Mrgaj's
+  logistic regression and LightGBM, Hashim's random forest v3 and XGBoost v2).
+  Mrgaj's two are sound: current data, the shared features and folds, results
+  sections filled in. **Hashim's two had run on the modeling table from before
+  the SSD fix** (170,205 training and 297,879 calibration rows, against 169,827
+  and 297,009), so their folds and calibration rows differed from every other
+  model and their calib predictions could not be lined up with the rest.
+- **November 21: reran the random forest and XGBoost on the current data**,
+  with the data path fixed and each grid widened to contain both earlier
+  winners (random forest 3,072 combinations, 30 draws; XGBoost 62,208
+  combinations, 100 draws).
+  - Random forest: time-CV PR-AUC 0.577 untuned, **0.581** tuned (800 trees,
+    depth 12, `max_features=0.5`); calib PR-AUC **0.1102**.
+  - XGBoost: time-CV 0.571 untuned, **0.595** tuned (500 trees, learning rate
+    0.04, depth 4); calib **0.1114**.
+- **November 21: widened Mrgaj's LightGBM grid and reran it** (`num_leaves`
+  and `min_child_samples` had both landed on a grid edge; 49,152 combinations,
+  100 draws instead of 20). Tuned time-CV **0.5987**, calib **0.1183**. The
+  first run scored 0.5985 on time-CV and 0.1089 on calib: two models tied on
+  the training folds differ by 0.009 on calib, which shows how noisy calib is
+  with only 328 failures.
+- **November 21: wrote the decision tree read-out** (sections 8.1 to 8.3 of
+  `DECISION TREE_v1.ipynb`): the readable depth-5 tree (`dt_depth5.joblib`,
+  plotted and printed as rules) and the importances of the tuned tree. The root
+  split is any reallocated sector (`s5_last`); in the (sampled) training split,
+  windows showing both S5 and S197 fail 75% of the time against 1.9% with
+  neither; the largest leaf still holds
+  27.5% of training failures; `s5_last` and `s197_last` carry 68% of the
+  importance, and no S199 column or missing-value indicator is used.
+- **November 21: brought the markdown of every model notebook current** with
+  the reruns, and corrected several statements that no longer matched the code
+  or the outputs.
+- **November 21: built `Models/Comparison/MODEL COMPARISON.ipynb`**, which
+  compares all six tuned models on the same 297,009 calibration windows:
+  results table (PR-AUC, ROC-AUC, precision and recall at 1 per 1,000, 10 per
+  1,000 and the SMART 5 rule's own budget of 41.7 per 1,000), a 1,000-draw
+  paired bootstrap, and a decision rule. Calib PR-AUC: LightGBM 0.1183, XGBoost
+  0.1114, random forest 0.1102, SVM 0.0856, logistic regression 0.0750,
+  decision tree 0.0736, rule 0.0073, random 0.0011. **LightGBM, XGBoost and the
+  random forest are statistically tied**; all three beat the other models.
+  **LightGBM chosen** on the tie-break (time-CV PR-AUC 0.5987 against 0.5952 and
+  0.5806): the best-supported choice, not a clear winner. Two figures saved for
+  the report.
+- **November 22: corrected the comparison notebook's description of the
+  decision rule.** It said the rule was written before any result was seen; the
+  calib and time-CV point estimates were already known, and only the bootstrap
+  and tie-break had not run.
+- **November 22: built `Models/Final_Evaluation/final_evaluation.ipynb`,
+  calibration and the final test.**
+  - Reloaded the chosen model and confirmed it reproduces calib PR-AUC 0.11827
+    and all 297,009 saved scores. Its mean predicted probability was 0.0278
+    against an actual rate of 0.0011, about 25 times too high, because training
+    is sampled to 20:1.
+  - Compared sigmoid and isotonic calibration out-of-fold on calib (5
+    stratified folds). **Sigmoid chosen**: Brier 0.001028 against 0.001035,
+    both better than a constant at the failure rate (0.001103); isotonic
+    collapsed the scores to 170 distinct values. `CalibratedClassifierCV` with
+    `cv="prefit"` no longer exists in scikit-learn 1.9, so the model is wrapped
+    in `FrozenEstimator` instead.
+  - Fit the sigmoid on all of calib and saved it as
+    `Models/artifacts/lgbm_calibrated_sigmoid.joblib`. Its two parameters
+    (slope 0.975, shift 3.97 on the log-odds) are close to the textbook
+    correction for undersampling from 20:1 to 1 in 905 (slope 1, shift 3.81).
+  - **Opened the 2025 test split once** (3,521,973 windows, 3,722 failures,
+    matching the README). Test PR-AUC **0.1088** (95% interval 0.099 to 0.118,
+    from a bootstrap that resamples drives, since each drive contributes about
+    10 windows), 16 times the SMART 5 rule. At the rule's own budget (45.9 per
+    1,000 in 2025) LightGBM catches **69.0%** of failures against the rule's
+    52.5%; at 1 per 1,000, 20.4% precision.
+  - **Calibration transfers only in part.** Brier 0.000993 beats a constant at
+    the calibration rate, but the model expected 4,590 failures in 2025 against
+    3,722 (23% too many), almost all in the top decile. Decided to report the
+    probabilities with that limit stated rather than drop them.
+  - **Drive model mix checked:** drive models never seen in training hold 147
+    of the 3,722 failures, and LightGBM catches 22.4% of them against 70.9% on
+    familiar models. LightGBM beats the rule in every vendor; Toshiba is the
+    weakest for both.
+  - Two figures for the report: failures caught by budget in 2025, and the
+    calibration curve for calib and test.
+- **November 22: built `Models/Final_Evaluation/feature_importance.ipynb`**,
+  permutation importance for LightGBM, refit on fold 3's training months and
+  measured on its validation months. **S197 pending sectors and S5 reallocated
+  sectors carry about 65% of the total PR-AUC drop**, S1 read error rate a
+  further 16%, and nothing else more than 3%. The change in S5 within the window
+  matters more than its level, which the SMART 5 rule ignores. One figure for
+  the report.
+- **AI use this week, for the disclosure:** the grid and path edits to the
+  random forest, XGBoost and LightGBM notebooks and all of their rerun
+  markdown; the decision tree section 8 markdown; all of the comparison
+  notebook (Python and markdown); in `final_evaluation.ipynb`, the markdown,
+  two small fixes in section 5, a cleanup pass, and all of section 7 onward
+  (test evaluation and figures); and all of `feature_importance.ipynb`. The
+  decision tree section 8 code and the `final_evaluation.ipynb` sections 1 to 6
+  code are Tyler's.
+
 ## Week of November 9 to 15, 2026
 
 ### Tyler Katz
