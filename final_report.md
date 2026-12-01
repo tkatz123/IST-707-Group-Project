@@ -1,42 +1,55 @@
 # Predicting Hard Drive Failure from Fleet Telemetry
 
+## Changes Since the Midterm
+
+The midterm report scored 49 of 50, losing its one point for length (23 pages) and minor table and footnote formatting. This report trims the sections carried over from the midterm, replaces the midterm's plans (its Sections 7 and 8) with results, and rechecks every table and footnote. The project changed course in seven places:
+
+- **The best model is LightGBM, not logistic regression.** At the midterm, logistic regression was the only trained model. We have since tuned six model families on the same time-based folds (Section 7). LightGBM, XGBoost and the random forest came out statistically tied on the calibration split, and LightGBM was chosen by a decision rule set before the paired bootstrap and tie-break were run: the highest cross-validated PR-AUC (Section 8).
+- **Every model uses the same, wider feature set.** The midterm planned a narrow set (S5, S197 and S198, age, wear counters, temperature and manufacturer) and left out S199. To keep the comparison fair, all six models instead take the same 40 inputs, first set up in the random forest notebook, which also include S1, S3, S7, S192 and S199 (Section 4.2). S1 turned out to be the third most important input (Section 8).
+- **Logistic regression scores 0.0750 on the calibration split, not the midterm's 0.082.** The midterm version used its own inputs (every raw SMART column except S4, plus the days between the first and last reading) with default settings; the final version uses the shared inputs and settings tuned on the time folds. We did not isolate which of these differences accounts for the drop.
+- **The SVM trains on all of the training split, not a sample.** The midterm planned a sample because an exact SVM is too slow on 170,000 rows. Instead, the SVM approximates its kernel (Nystroem) and trains a linear SVM on the full split, so it sees the same data as every other model.
+- **F1 is not reported for the final model.** The midterm promised F1 on the test year. F1 needs a single decision threshold, while the operator's decision is a replacement budget, so we report precision and recall at fixed budgets instead. The planned look at missed failures, false alarms and drive age is in Section 9.3.
+- **Calibrated probabilities are reported with a stated limit.** At the midterm, calibration brought logistic regression's average predicted risk to 1.1 times the actual rate. On 2025, LightGBM's calibrated probabilities expect 23% more failures than happened, almost all in the highest-risk tenth of drives, so ranking metrics are the primary result (Section 8.2).
+
 ## 1. Problem
 
-Data centers are one of the most prevalent topics in the tech industry today, since they are powering the recent boom in artificial intelligence. Data centers are massive buildings filled with servers that enable customers to access computing resources they otherwise wouldn't be able to use on their own premises. Much like traditional computers, these servers store data on **hard drives**, which use a physical disk spinning at thousands of revolutions per minute to read and write data. Since these components use a moving part, although rare, there is a possibility of them failing and putting the data stored on them at risk.
+Data centers, which now power the boom in artificial intelligence, store their data on **hard drives**: disks spinning at thousands of revolutions per minute. Because drives have moving parts, they eventually fail, and a failure puts the data on them at risk.
 
-Data centers hold hundreds of thousands of drives, and according to our data only about 1.3% of drives at Backblaze data centers failed per year. The problem here isn't that failures are common, it's that with a fleet of this size, a dozen happen every day and nobody knows in advance which ones will fail, making replacing drives a reactive task. Currently, drives are usually replaced once a warning counter trips, but in our data only about half of failing drives (47.9%) showed any bad sectors in the 30 days before failing, making this method of replacement unreliable. Our project aims to make replacing drives a proactive task by predicting if a drive will fail in the next 30 days, based on its readings over the past 30 days and how they changed. Operators work with a fixed weekly budget of spare drives and technician hours. Our project aims to produce a ranked list of drives, with drives at the highest risk of failure listed first, and so on. This way operators could use their weekly resources efficiently and replace drives before they fail.
+Failures are individually rare: in our data, about 1.3% of Backblaze's drives fail per year. Across hundreds of thousands of drives, though, that is about a dozen failures a day, and nobody knows in advance which drives they will be, so replacement is reactive. Operators usually replace a drive once a warning counter trips, but only about half of the failing drives in our data (47.9%) showed any bad sectors in the 30 days before they failed. Our project makes replacement proactive by predicting whether a drive will fail in the next 30 days, from its readings over the past 30 days and how they changed. Operators work with a fixed weekly budget of spare drives and technician hours, so the output is a ranked list with the riskiest drives first, letting them spend that budget on the drives most likely to fail.
 
 ## 2. Stakeholders and Significance
 
-Drive failure affects the companies running large storage fleets, the smaller teams running their own storage, and the companies that build the drives. Each needs something different from a failure prediction.
+Three groups are affected by drive failure, and each needs something different from a prediction.
 
-Firstly, **data center and cloud storage operators** (Backblaze for example) are responsible for managing hundreds of thousands of drives storing data for their customers. Backblaze, for example, protects data by splitting each file into 20 pieces spread across 20 storage servers, with 17 pieces holding the data and 3 holding backup pieces of that data.[^backblaze_durability] Every failed drive uses up part of that safety margin until the drive is replaced and the data is rebuilt. Replacing a drive before it fails never uses up that margin, putting the data at less risk of being lost. Data center/cloud operators such as Backblaze work with a fixed budget of spare drives and technician hours so they need a set list of which drives to replace first, rather than replacing them as they fail. Today, about half of failing drives show no bad sectors beforehand, so replacing those drives is purely emergency work. A ranked list turns some of those failures into planned replacements.
+**Data center and cloud storage operators** such as Backblaze manage hundreds of thousands of drives. Backblaze splits each file into 20 pieces across 20 storage servers, 17 holding the data and 3 holding backup pieces.[^backblaze_durability] Every failed drive uses up part of that safety margin until it is replaced and its data rebuilt, while a drive replaced before it fails never does. Operators replace drives against a fixed budget of spares and technician hours, so they need to know which drives to replace first. Today about half of failing drives show no bad sectors beforehand, so replacing them is emergency work; a ranked list turns some of those failures into planned replacements.
 
-Another stakeholder in this project is **enterprise IT teams**, these consist of companies running their own storage on a much smaller scale than a company like Backblaze. A company like Backblaze that owns a massive amount of drives only experiences about 1.3% drive failure per year,[^backblaze_drivestats] so a company with a smaller amount of drives, say 500, would only see about 6 or 7 failures per year. That is too few failures for one of these IT teams to learn failure patterns from their own data. They need an early warning of failures that avoids outages they likely don't have the staff or spare parts to absorb. They could likely benefit from using the learned pattern of failure from a company with hundreds of thousands of drives and apply it to their own storage infrastructure.
+**Enterprise IT teams** run their own storage at a much smaller scale. At Backblaze's failure rate of about 1.3% a year,[^backblaze_drivestats] a team with 500 drives would see only 6 or 7 failures a year: too few to learn failure patterns from its own data, and an outage it may lack the staff or spare parts to absorb. A model trained on a fleet of hundreds of thousands of drives gives these teams an early warning they could not build themselves.
 
-Finally, **drive manufacturers**, the ones who build the drives and decide what health readings each drive reports could benefit from our project as well. Readings aren't consistent across manufacturers and our data supports this. Some readings are reported on different scales by different manufacturers, and some are not reported at all by certain drive models. The clearest example of this is temperature: in the normalized temperature reading, Seagate reports the actual temperature, Toshiba reports a constant 100, and WDC reports about 59 on its own scale, even though all their drives run at 32 to 35 °C. This project can give manufacturers evidence of which readings actually predict failure, which are missing for some manufacturers, and which are inconsistent. This will help drive manufacturers determine what's worth reporting and hopefully standardize reporting across manufacturers.
+**Drive manufacturers** decide which health readings their drives report, and our data shows those readings are inconsistent. Some are reported on different scales by different manufacturers, and some drive models do not report certain readings at all. Normalized temperature is the clearest case: Seagate reports the actual temperature, Toshiba a constant 100 and WDC about 59 on its own scale, although all their drives run at 32 to 35 °C. Our project can give manufacturers evidence of which readings actually predict failure, which are missing and which are inconsistent, which could help standardize reporting.
 
 ## 3. Related Work
 
-Today, most drives are monitored with a fixed threshold. Each drive's own firmware raises an alarm when a health reading crosses a limit set by the manufacturer, and operators like Backblaze investigate a drive once any of a handful of warning counters goes above zero. In a 2016 analysis, Backblaze found that 76.7% of its failed drives had at least one of its five watched counters above zero, compared with 4.2% of working drives. Initially that number can look promising, but on the flip side that means that 23.3% of failed drives gave no warning on those counters at all.[^klein2016] Two large field studies from 2007 help explain why this approach falls short. At Google, Pinheiro, Weber and Barroso found that some readings are strongly tied to failure (e.g. after its first scan error, a drive was 39 times more likely to fail within 60 days), yet over 56% of failed drives had no count in any of the four strongest readings. They concluded that models built on these readings alone are unlikely to predict individual drive failures.[^pinheiro2007] Schroeder and Gibson, studying about 100,000 drives, found that real-world replacement rates were typically 2-4% per year and as high as 13% on some systems, far above the 0.88% implied by manufacturer datasheets, and that replacement rates climbed steadily with age.[^schroeder2007] Our own data shows the same gap: only 47.9% of drives that failed showed any bad sectors in the 30 days before failure.
+Most drives today are monitored with fixed thresholds: drive firmware raises an alarm when a reading crosses a manufacturer limit, and operators like Backblaze investigate a drive once any of a few warning counters goes above zero. Backblaze's 2016 analysis found that 76.7% of failed drives had at least one of its five watched counters above zero, against 4.2% of working drives, which also means 23.3% of failed drives gave no warning on them.[^klein2016] Two 2007 field studies explain why thresholds fall short. At Google, Pinheiro, Weber and Barroso found that some readings are strongly tied to failure (after its first scan error, a drive was 39 times more likely to fail within 60 days), yet over 56% of failed drives had no count in any of the four strongest readings, and they concluded that models built on these readings alone are unlikely to predict individual failures.[^pinheiro2007] Schroeder and Gibson, studying about 100,000 drives, found real-world replacement rates of typically 2 to 4% a year and up to 13% on some systems, far above the 0.88% implied by manufacturer datasheets, and rising steadily with age.[^schroeder2007] Our data shows the same gap: only 47.9% of failed drives showed any bad sectors in their last 30 days.
 
-Machine learning research since then has tried to close this gap by combining many readings instead of watching each one separately. In an early example, Murray, Hughes and Kreutz-Delgado showed that support vector machines (SVMs) and a naive Bayes variant outperformed the threshold alarm built into drives while keeping false alarms low.[^murray2005] Li et al. trained decision trees on 25,792 drives and caught over 95% of failures with a false alarm rate under 0.1%. Their regression tree also gave each drive a health score instead of a simple pass or fail.[^li2014] Botezatu et al. at IBM Research used machine learning to predict disk replacements ahead of time in production data centers.[^botezatu2016] Aussel et al. used the same public Backblaze dataset as this project. They compared SVMs, random forests and gradient-boosted trees and reached over 95% precision and 67% recall on one year of data with roughly 5,000 healthy samples for every failure.[^aussel2017] More recently, Lu et al. reached a combined precision and recall score of 0.95 ten days ahead across 380,000 drives, but did so by adding performance and location data to the drives' own readings. That supports Pinheiro's conclusion that drive health readings alone have a ceiling.[^lu2020] Amram et al. have also argued that these models need to be interpretable for operators to trust and act on them.[^amram2021]
+Machine learning work since then has combined many readings instead of watching each one alone. Murray, Hughes and Kreutz-Delgado showed that support vector machines (SVMs) and a naive Bayes variant beat the drives' built-in threshold alarm while keeping false alarms low.[^murray2005] Li et al. trained decision trees on 25,792 drives, catching over 95% of failures with a false alarm rate under 0.1%, and their regression tree gave each drive a health score instead of a pass or fail.[^li2014] Botezatu et al. at IBM Research predicted disk replacements ahead of time in production data centers.[^botezatu2016] Aussel et al., using the same public Backblaze data as this project, compared SVMs, random forests and gradient-boosted trees and reached over 95% precision and 67% recall on one year of data with roughly 5,000 healthy samples per failure.[^aussel2017] Lu et al. reached a combined precision and recall score of 0.95 ten days ahead across 380,000 drives, but only by adding performance and location data to the drives' own readings, which supports Pinheiro's conclusion that health readings alone have a ceiling.[^lu2020] Amram et al. argue that these models must be interpretable for operators to trust and act on them.[^amram2021]
 
-Our project builds on this work in three ways. First, it tests the model on a year it has never seen. Aussel et al. and Lu et al. both trained and evaluated within a single short window (one year and two months, respectively), while we train on 2023 and 2024, and test on all of 2025. This matters because the fleet changes over time: in our data, the failure rate per drive-day fell from about 1 in 21,000 in 2023 to 1 in 27,000 in 2025. Second, rather than reporting accuracy at a fixed alarm threshold, we rank drives by risk and measure how many real failures fall within a fixed replacement budget. This extends the health-score idea from Li et al. into the decision an operator actually makes. Third, we compare six models, including the gradient-boosted trees Aussel et al. tested, across three years of data rather than one. We also inherit a limit: the public dataset contains only drive health readings, so the ceiling Pinheiro et al. identified applies to our model too, and the extra signals Lu et al. used are not available to us. Because these studies use different datasets, prediction windows and metrics, their reported numbers are not directly comparable to each other or to ours.
+Our project builds on this work in three ways. First, it tests on a year the model has never seen. Aussel et al. and Lu et al. trained and evaluated within one short window (one year and two months, respectively), while we train on 2023 and 2024 and test on all of 2025. This matters because the fleet changes: in our data, the failure rate per drive-day fell from about 1 in 21,000 in 2023 to 1 in 27,000 in 2025. Second, instead of accuracy at a fixed alarm threshold, we rank drives by risk and measure how many real failures fall within a fixed replacement budget, extending Li et al.'s health score into the decision an operator actually makes. Third, we compare six models, including the gradient-boosted trees Aussel et al. tested, across three years of data rather than one. We also inherit a limit: the public data holds only drive health readings, so Pinheiro's ceiling applies to our model too, and the extra signals Lu et al. used are not available to us. Because these studies use different datasets, prediction windows and metrics, their numbers are not directly comparable to each other or to ours.
 
 ## 4. Dataset
 
 ### 4.1 Source
 
-The dataset used for this project is a drive stats dataset published by Backblaze, a cloud storage company that publishes its own fleet data.[^backblaze_drivestats] In each of their data centers, Backblaze takes a daily snapshot of each operational drive. Each daily snapshot of one drive is one row of data, meaning each row is one drive on one day. Backblaze releases data as one zip file per quarter, with one CSV file per day inside. Each row holds data that identifies the drive, and metrics about the drive: the date, serial number, model, capacity, SMART health readings (both a raw count and the manufacturer's normalized score), and a failure flag. For our project, we used twelve quarters of this data: Q1 2023 through Q4 2025. We split the data chronologically to create training and test sets, training on 2023 to 2024 (with the last two months of 2024 held back for calibration, see Section 4.2) and testing on 2025. Backblaze makes their data available for public use as long as they are cited as the source. The user is also solely responsible for how they use the data, and derivative work may be sold but the data itself cannot be since it is free.[^backblaze_drivestats]
+Our data is the Drive Stats dataset that Backblaze, a cloud storage company, publishes from its own fleet.[^backblaze_drivestats] Backblaze takes a daily snapshot of every operational drive, so each row is one drive on one day: the date, serial number, model, capacity, SMART health readings (a raw count and the manufacturer's normalized score for each) and a failure flag. The data is released as one zip file per quarter, with one CSV per day. We used twelve quarters, Q1 2023 through Q4 2025, and split them by time: training on 2023 and 2024 (with the last two months of 2024 held back for calibration, see Section 4.2) and testing on 2025. Backblaze allows public use as long as it is cited as the source; derivative work may be sold, but the data itself may not.[^backblaze_drivestats]
 
-**Where to find the data.** The data is not stored in our repository. It can be downloaded directly from [Backblaze's Drive Stats page](https://www.backblaze.com/cloud-storage/resources/hard-drive-test-data), and our [README](https://github.com/tkatz123/IST-707-Group-Project#reproducing-the-dataset) lists the commands to download the twelve quarterly archives and the two scripts that rebuild the modeling tables from them (`scripts/build_dataset.py` and `scripts/build_modeling_table.py`). The build is deterministic, so following those steps reproduces the same tables we used.
+**Where to find the data.** The data is not stored in our repository. It can be downloaded from [Backblaze's Drive Stats page](https://www.backblaze.com/cloud-storage/resources/hard-drive-test-data), and our [README](https://github.com/tkatz123/IST-707-Group-Project#reproducing-the-dataset) lists the commands to download the twelve quarterly archives and the two scripts that rebuild the modeling tables from them (`scripts/build_dataset.py` and `scripts/build_modeling_table.py`). The build is deterministic, so following those steps reproduces the same tables we used.
 
 ### 4.2 Size and Features
 
-Across the twelve quarters, the raw data holds 314,457,081 drive-days: 12.2 GB compressed and roughly 110 GB uncompressed as CSVs. The fleet grew over the period from 21.2 million drive-days in Q1 2023 to 30.6 million in Q4 2025, or roughly 236,000 to 333,000 drives in operation on an average day. The set of columns also changed over time, growing from 179 in Q1 2023 to 197 from Q2 2024 and onward. Because we train on 2023 and 2024 and test on 2025, only the 179 columns present in every quarter are usable. From those, we kept 33: five that identify the drive and day (date, serial number, model, capacity and the failure flag) and 14 SMART attributes, each as both its raw value and the manufacturer's normalized score. We excluded SMART 187 and 188 even though Backblaze highlights them, because only 35% of drives report them and which drives do depends on the manufacturer, so a model could learn the brand instead of the drive's health. We also removed solid state boot drives, which report different readings with different physical meanings: 22 models and 1.142% of rows. That leaves 310,866,734 drive-days across 72 hard drive models. Both figures correct our proposal, which listed 13 SSD models at 0.78% and stated that the best-supported attributes all exceeded 97% coverage.
+The twelve quarters hold 314,457,081 drive-days (12.2 GB compressed, about 110 GB as CSV), growing from 21.2 million drive-days in Q1 2023 to 30.6 million in Q4 2025, or roughly 236,000 to 333,000 drives on an average day. The column set grew from 179 in Q1 2023 to 197 from Q2 2024 on, and since we train on 2023 and 2024 and test on 2025, only the 179 columns present in every quarter are usable. From those we kept 33: five that identify the drive and day (date, serial number, model, capacity and the failure flag) and 14 SMART attributes, each raw and normalized. We excluded SMART 187 and 188, even though Backblaze highlights them, because only 35% of drives report them and which drives do depends on the manufacturer, so a model could learn the brand instead of the drive's health. We also removed solid state boot drives, which report readings with different physical meanings: 22 models and 1.142% of rows. That leaves 310,866,734 drive-days across 72 hard drive models. Both figures correct our proposal, which listed 13 SSD models at 0.78% and stated that the best-supported attributes all exceeded 97% coverage.
 
-We then grouped each drive's days into non-overlapping 30-day windows on a fixed calendar starting January 1, 2023, so a given window covers the same 30 days for every drive. Each row of the modeling table is one drive over one window, 3,988,809 rows in total. For each of the 14 attributes, in both forms, we record the first reading in the window, the last reading and the change between them, giving 84 SMART features. Five drive descriptors (model, capacity, days observed in the window, days between the first and last reading, and days observed so far) bring the total to 89 features. The label is 1 if the drive records a failure in the next 30-day window and 0 otherwise. It is the only value that looks forward in time. Of the 13,282 failures in the source data, 12,137 (91.4%) became labeled failures. The rest cannot be labeled: a drive that fails in its first window has no earlier window, the final window has no next window, and windows at split boundaries are removed.
+We then grouped each drive's days into non-overlapping 30-day windows on a fixed calendar starting January 1, 2023, so a window covers the same 30 days for every drive. Each row of the modeling table is one drive over one window, 3,988,809 rows in total. For each of the 14 attributes, in both forms, we record the first reading in the window, the last reading and the change between them (84 SMART features), and five drive descriptors (model, capacity, days observed in the window, days between the first and last reading, and days observed so far) bring the total to 89 candidate features. The label is 1 if the drive records a failure in the next 30-day window and 0 otherwise, and it is the only value that looks forward in time. Of the 13,282 failures in the source data, 12,137 (91.4%) became labeled failures. The rest cannot be labeled: a drive that fails in its first window has no earlier window, the final window has no next window, and windows at split boundaries are removed.
+
+**Features the models use.** All six models take the same 40 inputs: the raw first reading, last reading and change for 12 SMART attributes (S1, S3, S4, S5, S7, S12, S192, S193, S194, S197, S198 and S199); power-on hours at the end of the window (S9) as the drive's age; capacity in TB; days observed in the window; and the manufacturer, grouped into five vendors (Seagate, Toshiba, WDC, HGST and other) and one-hot encoded. Normalized values are left out, because they discard detail and partly encode the manufacturer (Section 5.4), and so is S10, which is always zero. Missing values, such as S197 on two Toshiba models, stay missing for XGBoost and LightGBM, which handle them natively; the other four models fill them with the median and add an indicator column marking which values were missing.
 
 | Split | Period | Rows | Failures | Failure rate |
 |---|---|---|---|---|
@@ -44,15 +57,15 @@ We then grouped each drive's days into non-overlapping 30-day windows on a fixed
 | Calibration | Nov 1 to Dec 20, 2024 | 297,009 | 328 | 1 in 905 (true rate) |
 | Test | Jan 1 to Dec 15, 2025 | 3,521,973 | 3,722 | 1 in 946 (true rate) |
 
-We split the table by time, as shown above. Before sampling, the training period had about 1 failure for every 722 windows. Failures were so rare that a model would learn to predict "healthy" for almost everything, so we kept every failed window and 20 healthy windows for each one. This sampling makes the model's predicted probabilities too high, which is why the calibration split exists: it is left at the true failure rate and is used to correct those probabilities. It sits at the end of the training period so that its failure rate (1 in 905) is close to the test year's (1 in 946). Calibrating on all of 2023 and 2024 would have carried the higher 2023 failure rate into every prediction. Finally, a window is kept only if the 30 days it predicts fall in the same split, so no information crosses a boundary between training, calibration and testing.
+We split the table by time, as shown above. Before sampling, the training period had about 1 failure for every 722 windows, so a model would learn to predict "healthy" for almost everything; we kept every failed window and 20 healthy windows for each one. This sampling makes predicted probabilities too high, which is why the calibration split exists: it stays at the true failure rate and is used to correct them. It sits at the end of the training period so that its failure rate (1 in 905) is close to the test year's (1 in 946); calibrating on all of 2023 and 2024 would have carried the higher 2023 rate into every prediction. Finally, a window is kept only if the 30 days it predicts fall in the same split, so no information crosses a boundary between training, calibration and testing.
 
 ### 4.3 Why We Trust It
 
-We've determined the data is trustworthy for several reasons. The first of which is because the data is collected by Backblaze, a company which owns multiple data centers and hundreds of thousands of hard drives. The data is not recorded by hand, removing manual data entry as a source of error. Every day, a snapshot of every working drive is taken automatically. Failures are recorded by the company that actually runs and replaces the drives, not by customers or manufacturers. Furthermore, Backblaze has published this data publicly and consistently since 2013.[^backblaze_drivestats] This data has been used by outside researchers such as Aussel et al. (mentioned above).[^aussel2017] We ran a cross check on the numbers Backblaze reported to validate the data. Backblaze published that the 2025 totals are 115,638,676 drive days with 4,317 failures.[^backblaze_drivestats] Our cleaned 2025 data holds 116,161,686 drive days, which is within 0.5% of theirs (this gap is unexplained but insignificant with the size of the data). Additionally, Backblaze reports a 2025 failure rate of 1.36%, in line with the roughly 1.3% we cite in Section 1. Backblaze's reputation and published numbers aligning with our own findings gives us confidence that we are working with high quality data.
+The data is collected automatically by Backblaze, which owns and runs the drives: a daily snapshot of every working drive, with failures recorded by the company that replaces them rather than by customers or manufacturers, and nothing entered by hand. Backblaze has published it consistently since 2013,[^backblaze_drivestats] and outside researchers such as Aussel et al. have used it.[^aussel2017] We also cross-checked Backblaze's published 2025 totals of 115,638,676 drive-days and 4,317 failures.[^backblaze_drivestats] Our cleaned 2025 data holds 116,161,686 drive-days, within 0.5% of theirs (an unexplained gap, but negligible at this size), and Backblaze's 2025 failure rate of 1.36% is in line with the roughly 1.3% we cite in Section 1.
 
-We also checked the data ourselves before using it. Before choosing any columns, we measured how often each column was filled across all twelve quarters, which is how we found the 35% coverage that ruled out SMART 187 and 188. In the modeling table, no drive appears twice in the same window in any split, and the three splits do not overlap in time. The labels behave like real failures: 99.96% of failures in the training split fall in the drive's last window, so a drive that fails stays failed. The readings are physically plausible: temperatures range from 13 to 59 °C, power-on hours on a typical drive advance by 24 for every calendar day, and no raw counter is negative. Missing data is low and has known causes. The worst column, SMART 197, is missing on 2.2% of training rows, all from two Toshiba models that do not report it. The full audit is in our EDA notebook (eda/EDA_HDD_Failure.ipynb).
+We also checked the data ourselves. Measuring how often each column was filled across all twelve quarters is how we found the 35% coverage that ruled out SMART 187 and 188. In the modeling table, no drive appears twice in the same window in any split, and the three splits do not overlap in time. The labels behave like real failures: 99.96% of failures in the training split fall in the drive's last window. The readings are physically plausible: temperatures range from 13 to 59 °C, power-on hours on a typical drive advance by 24 for every calendar day, and no raw counter is negative. Missing data is low and has known causes: the worst column, SMART 197, is missing on 2.2% of training rows, all from two Toshiba models that do not report it. The full audit is in our EDA notebook (`eda/EDA_HDD_Failure.ipynb`).
 
-The data also has limits. It comes from one company's fleet, so the drive models it contains reflect what Backblaze chose to buy, and our results may not carry over to other data centers' hardware. Backblaze's dataset page does not define exactly when a drive counts as failed, so we rely on its failure flag as given. SMART readings are not reported consistently across manufacturers, whether in scale, in encoding, or in which counters are reported at all (see Sections 2 and 5.4). About 0.2% of rows show counters that should only increase going down, likely from firmware resets or reused serial numbers, which is too few to affect our results. Lastly, 23 training rows list capacity as unknown. We keep these as missing values rather than dropping them, because 5 of the 23 are failures.
+The data also has limits. It comes from one company's fleet, so it reflects the drive models Backblaze chose to buy, and our results may not carry over to other hardware. Backblaze does not define exactly when a drive counts as failed, so we rely on its failure flag as given. SMART readings differ across manufacturers in scale, in encoding and in which counters are reported at all (see Sections 2 and 5.4). About 0.2% of rows show a counter that should only increase going down, likely from firmware resets or reused serial numbers, which is too few to affect our results. Lastly, 23 training rows list capacity as unknown; we keep them as missing values rather than dropping them, because 5 of the 23 are failures.
 
 ## 5. Exploratory Data Analysis
 
@@ -72,7 +85,7 @@ As a result we came to the conclusion that there is a severe imbalance. The trai
 
 ### 5.2 Analysis 2: Who Fails? Manufacturer, Model and Age
 
-In this analysis we calculate annual failure rate (AFR) for all the manufacturers, and for the 15 most common drive models. We use the calibration split, which keeps the natural failure rate (1 in 905); the test split is held out until final evaluation. We also check if failure is independent of the model and plot AFR against drive age. This will help us determine whether failure depends on the drive model. If it does, a model could learn the drive's brand or model name instead of its health, which the manufacturer-bias audit in §8.3 checks for.
+In this analysis we calculate annual failure rate (AFR) for all the manufacturers, and for the 15 most common drive models. We use the calibration split, which keeps the natural failure rate (1 in 905); the test split is held out until final evaluation. We also check if failure is independent of the model and plot AFR against drive age. This will help us determine whether failure depends on the drive model. If it does, a model could learn the drive's brand or model name instead of its health, which the results by vendor in §8.4 and the planned comparison with and without vendor in §10.3 address.
 
 The results show that HGST drives fail at 2.61% per year, about 3× WDC’s 0.85%, and HGST’s confidence interval does not overlap with any other vendor’s. Across the 15 models with at least 5,000 windows, a χ² test of independence rejects "failure does not depend on the model" (χ² = 113.9, dof = 14, p ≈ 10⁻¹⁷). However, Cramér’s V is only 0.020, a small effect, so the tiny p-value mostly reflects the large sample.
 
@@ -163,7 +176,7 @@ The second reference point is a model built on no information: it flags drives a
 
 ### 6.3 Baseline Evaluation Metrics
 
-Accuracy is not used, since predicting "healthy" for every drive scores about 99.9% (§9.1). The primary metric is precision and recall at a fixed replacement budget: rank drives by risk, replace the top N per 1,000, and measure what share of those were about to fail (precision) and what share of all failures were caught (recall). PR-AUC summarizes the ranking over all budgets. F1 at a single threshold is reported as a secondary figure.
+Accuracy is not used, since predicting "healthy" for every drive scores about 99.9% (§11.1). The primary metric is precision and recall at a fixed replacement budget: rank drives by risk, replace the top N per 1,000, and measure what share of those were about to fail (precision) and what share of all failures were caught (recall). PR-AUC summarizes the ranking over all budgets. F1 at a single threshold is reported as a secondary figure.
 
 The rule flags more drives than any budget below, so its figures at a budget assume N of its flagged drives are picked at random: precision stays the same and recall scales by N / 42.
 
@@ -172,154 +185,191 @@ The rule flags more drives than any budget below, so its figures at a budget ass
 | SMART 5 rule | 0.0073 | 1.3% | 1.3% | 1.2% | 12.1% | 0.026 |
 | Random | 0.0011 | 0.11% | 0.11% | 0.1% | 1.0% | n/a |
 
-The rule is about 12 times better than random at picking failing drives, but almost every drive it flags is healthy. The trained model in §7 is compared against these figures.
+The rule is about 12 times better than random at picking failing drives, but almost every drive it flags is healthy. The trained models in §7 and §8 are compared against these figures.
 
-## 7. Best Model So Far
+## 7. Experiments
 
-### 7.1 Model Description
+<!-- Mrgaj. Facts only; interpretation goes in Section 9.1. -->
 
-The best model evaluated so far is Logistic Regression, the first machine learning model implemented for predicting hard drive failures. Logistic Regression is a supervised classification algorithm that estimates the probability of a drive failing within the next 30 days based on its SMART telemetry, drive characteristics, and changes in health indicators over time.
+### 7.1 Evaluation Protocol
 
-The model provides a relatively simple and interpretable approach for assessing whether historical telemetry can distinguish drives at elevated risk of failure. Its predicted probabilities can be used to rank drives from highest to lowest estimated failure risk, supporting a fixed-budget replacement strategy.
+<!-- Mrgaj: stated once. Four expanding time-based folds on train with a one-window gap, PR-AUC for tuning, the calibration split only for comparing models, test scored once. -->
 
-### 7.2 Training and Validation Setup
+### 7.2 Model Families
 
-The model was trained using the Backblaze hard drive dataset covering January 1, 2023, through October 21, 2024. The training dataset was downsampled to approximately 20 healthy observation windows for every failure window, resulting in 169,827 rows, including 8,087 failure windows.
+<!-- Mrgaj: the six families and why each was tried. -->
 
-A separate calibration dataset covering November 1 through December 20, 2024, was retained at its natural failure prevalence. It contains 297,009 rows, including 328 failure windows, corresponding to a failure prevalence of approximately 0.11%.
+### 7.3 Hyperparameter Search
 
-The test dataset covers January 1 through December 15, 2025, and contains 3,521,973 rows, including 3,722 failure windows. This dataset was held out to provide an independent evaluation of the model’s performance.
+<!-- Mrgaj: a table of each model's search space and the values it landed on. -->
 
-Because Logistic Regression cannot directly process missing feature values, missing numerical values are handled using median imputation, with missingness indicators included to preserve information about unavailable telemetry. The training data’s downsampled failure distribution also means that predicted probabilities may require calibration before being interpreted as real-world failure probabilities.
+### 7.4 Untuned Against Tuned
 
-### 7.3 Evaluation Metrics
+<!-- Mrgaj: untuned and tuned time-CV PR-AUC for each model, on the same folds. -->
 
-The model is evaluated using metrics suited to the highly imbalanced nature of hard drive failure prediction.
+### 7.5 Reruns and Widened Grids
 
-- **Precision at a fixed replacement budget:** Measures the proportion of selected drives that actually fail within the prediction window. This reflects the efficiency of replacing drives when resources are limited.
-- **Recall at a fixed replacement budget:** Measures the proportion of all failures identified by selecting the highest-risk drives within the available replacement budget.
-- **Precision–Recall AUC (PR-AUC):** Evaluates the model’s ability to distinguish failure cases from healthy cases across different classification thresholds.
-- **F1-score:** Provides a supplementary measure balancing precision and recall at a selected threshold.
+<!-- Mrgaj: the random forest and XGBoost reruns on the current data, and the widened LightGBM grid (calibration PR-AUC 0.1089 to 0.1183 with almost no change on the folds). -->
 
-Accuracy is not used as the primary metric because the overwhelming majority of observation windows represent non-failures. A model that predicts every drive as healthy could achieve high accuracy while failing to identify drives requiring attention.
+### 7.6 Comparison on the Calibration Split
 
-### 7.4 Results
+<!-- Mrgaj: the calibration comparison table, the paired bootstrap and the decision rule from Models/Comparison/MODEL COMPARISON.ipynb. -->
 
-For the results below, the model was refit on all of train and scored on the calibration split, which keeps the true failure rate of about 1 in 905. Drives are ranked by predicted risk and the top N per 1,000 are flagged, the same budget setup as §6.3.
+## 8. Best Model
 
-| Budget (per 1,000) | LR precision | LR recall | SMART 5 rule precision | SMART 5 rule recall | Random precision | Random recall |
-|---|---|---|---|---|---|---|
-| 1 | 15.8% | 14.3% | 1.3% | 1.2% | 0.11% | 0.1% |
-| 2 | 11.6% | 21.0% | 1.3% | 2.4% | 0.11% | 0.2% |
-| 5 | 7.2% | 32.6% | 1.3% | 6.0% | 0.11% | 0.5% |
-| 10 | 5.0% | 44.8% | 1.3% | 12.1% | 0.11% | 1.0% |
-| 41.7 (the rule's own) | 1.8% | 66.2% | 1.3% | 50.3% | 0.11% | 4.2% |
+Our best model is LightGBM, a gradient-boosted tree ensemble. This section reports how it was configured, how its probabilities were calibrated, and how it performed on the 2025 test year, which was scored once, after the model and its calibration were frozen. Why it outperformed the other models is discussed in Section 9.
 
-Rule rows below its own budget of 41.7 are random draws from the drives it flags (§6.3), so its precision stays flat. Random precision equals the failure rate at every budget, and random recall equals the share of drives flagged.
+### 8.1 LightGBM and Its Settings
 
-PR-AUC is 0.082 for logistic regression, against 0.0073 for the SMART 5 rule and 0.0011 for random. At a budget of 1 per 1,000, about 1 in 6 flagged drives goes on to fail, against about 1 in 75 for the rule. At the rule's own budget of about 42 per 1,000, the model catches 66.2% of failures where the rule catches 50.3%.
+LightGBM builds decision trees one after another, each focused on the mistakes of the trees before it. It came out statistically tied with XGBoost and the random forest on the calibration split and was chosen on the tie-break, the highest cross-validated PR-AUC (Section 7). Statistically tied means that when the calibration split was resampled 1,000 times, the 95% interval of LightGBM's PR-AUC lead over each of them included zero (a lead of 0.0068 over XGBoost, interval -0.0073 to 0.0219, and 0.0081 over the random forest, interval -0.0116 to 0.0278), so its lead could be noise from the split's 328 failures. It uses the 40 shared inputs (Section 4.2) and handles missing values natively, so S197 stays missing for the two Toshiba models that do not report it.
 
-To choose a threshold and recalibrate the probabilities without scoring them on the data they were fit to, calibration was split 50/50 by drive. Half A chose the threshold (0.917) and fit Platt scaling; half B checked both. On half B the model reaches 11.3% precision, 23.5% recall and an F1 of 0.153, against 0.027 for the rule on the same half. Before recalibration the model's average predicted risk was 28 times the actual failure rate; after Platt scaling it is 1.1 times.
+The tuned settings are 31 leaves per tree, a learning rate of 0.03, 400 trees, at least 5 windows per leaf, 80% of rows and 40% of columns sampled for each tree, no L2 penalty, and no extra weight on failures. Its cross-validated PR-AUC on the four time-based folds is 0.5987 (standard deviation 0.032), against 0.5918 untuned. The ten best settings in the search scored within 0.003 of each other while ranging from 7 to 31 leaves and 200 to 800 trees, so performance sits on a flat plateau rather than depending on one exact setting.
 
-### 7.5 Comparison with Baselines
+### 8.2 Probability Calibration
 
-The project uses two baseline approaches to assess the usefulness of machine learning for hard drive failure prediction.
+Because training was sampled to 20 healthy windows per failure, LightGBM's raw probabilities are far too high: on the calibration split their mean was 0.0278 against an actual failure rate of 0.0011, about 25 times too high. We corrected them on the calibration split, which keeps the true failure rate, comparing two methods out-of-fold over five folds. Sigmoid (Platt) scaling had the lower Brier score (0.001028 against 0.001035 for isotonic regression; a constant prediction at the failure rate scores 0.001103), and it keeps every drive's score distinct, while isotonic regression collapsed the scores into 170 tied values. The final sigmoid, fit on the whole calibration split, has a slope of 0.975 and a shift of 3.97 on the model's log-odds, close to the correction that undoing the sampling alone implies (a slope of 1 and a shift of ln(904 / 20) = 3.81). Calibration does not reorder any drives, so the calibration-split PR-AUC is 0.1183 before and after.
 
-The SMART 5 rule flags drives with a nonzero final raw value for SMART attribute 5, which tracks reallocated sectors. It provides a simple and interpretable approach to identifying potentially unhealthy drives. However, it cannot capture every failure pattern because some drives fail without exhibiting this warning sign.
+On 2025, the calibrated probabilities still beat a constant on Brier score (0.000993 against 0.001056), but they expect 4,590 failures where 3,722 happened, 23% too many. The excess sits almost entirely in the riskiest tenth of drives, which were expected to produce 3,628 failures and produced 2,759 (Figure 8.1). The probabilities are therefore useful for ranking drives and for rough planning, but not for promising an expected number of failures, so ranking metrics are our primary result.
 
-The random baseline represents performance without meaningful predictive information. Because drive failures are rare, random selection has low expected precision and does not prioritize drives according to their likelihood of failure.
+![Figure 8.1](Models/Final_Evaluation/fig_reliability_calib_vs_test.png)
 
-On the calibration split, the model and both baselines compare as follows:
+*Figure 8.1: Reliability of the calibrated probabilities on the calibration split (out-of-fold) and on 2025. Each point is one tenth of the windows, and points on the dashed line are perfectly calibrated.*
 
-| Evaluation metric | Logistic regression | SMART 5 rule | Random baseline |
+### 8.3 Results on the 2025 Test Year
+
+Table 8.1 compares LightGBM with the two baselines on the 2025 test split: 3,521,973 drive windows and 3,722 failures. As in Section 6, drives are ranked by risk and the top N per 1,000 are replaced. The SMART 5 rule gives a yes or no answer, so it is scored only at its own budget, 45.9 replacements per 1,000 in 2025.
+
+*Table 8.1: Ranking results on the 2025 test split.*
+
+| 2025 test split | PR-AUC | Precision @ 1 / 1k | Recall @ 1 / 1k | Precision @ 10 / 1k | Recall @ 10 / 1k | Precision @ rule's budget | Recall @ rule's budget |
+|---|---|---|---|---|---|---|---|
+| LightGBM (calibrated) | **0.1088** | **20.4%** | **19.3%** | **5.6%** | **53.0%** | **1.6%** | **69.0%** |
+| SMART 5 rule | 0.0068 | n/a | n/a | n/a | n/a | 1.2% | 52.5% |
+| Random | 0.0011 | 0.11% | 0.1% | 0.11% | 1.0% | 0.11% | 4.6% |
+
+LightGBM's PR-AUC is 0.1088, 16 times the rule's and 103 times random (its ROC-AUC is 0.886, against 0.740 for the rule). A bootstrap that resamples drives rather than windows, since each drive contributes about 10 windows, puts the 95% interval at 0.099 to 0.118, and LightGBM beat the rule in all 200 bootstrap draws, by a margin of 0.093 to 0.112. At the smallest budget, 1 replacement per 1,000 drives, about 1 in 5 replaced drives would have failed within 30 days. At the rule's own budget, LightGBM catches 69.0% of failures against the rule's 52.5% (Figure 8.2).
+
+Table 8.2 shows the confusion matrix at that budget, where both replace the same 161,623 drives. At the same cost, LightGBM turns 613 more failures into planned replacements.
+
+*Table 8.2: Confusion matrix at the SMART 5 rule's budget, 2025 test split.*
+
+| At the rule's budget | Replaced, failed | Replaced, did not fail | Not replaced, failed |
 |---|---|---|---|
-| PR-AUC | 0.082 | 0.0073 | 0.0011 |
-| Precision at 1 per 1,000 | 15.8% | 1.3% | 0.11% |
-| Precision at 10 per 1,000 | 5.0% | 1.3% | 0.11% |
-| Recall at 1 per 1,000 | 14.3% | 1.2% | 0.1% |
-| Recall at 10 per 1,000 | 44.8% | 12.1% | 1.0% |
-| F1-score | 0.153 | 0.026 | Not applicable |
+| LightGBM | **2,567** | 159,056 | **1,155** |
+| SMART 5 rule | 1,954 | 159,669 | 1,768 |
 
-The logistic regression F1 is at the 0.917 threshold on calibration half B (§7.4); the rule's F1 is on the full calibration split.
+Compared with the calibration split, every figure fell slightly in 2025: PR-AUC from 0.1183 to 0.1088, and recall at the rule's budget from 72.3% to 69.0% (the rule's budget is 41.7 per 1,000 on the calibration split and 45.9 on test, so that comparison is approximate). The calibration score sits at the top edge of the test interval, so the drop is modest and partly within noise.
 
-These results demonstrate that the SMART 5 rule performs better than random selection, particularly in PR-AUC and recall at a replacement budget of 10 drives per 1,000. However, its precision remains low, highlighting the difficulty of identifying future failures in a highly imbalanced dataset.
+![Figure 8.2](Models/Final_Evaluation/fig_test_failures_caught_by_budget.png)
 
-Logistic Regression extends these approaches by combining multiple telemetry features into a single risk estimate. Rather than relying exclusively on SMART attribute 5, the model can account for relationships among different SMART indicators, changes in their values over time, and drive characteristics. This broader feature-based approach supports more informed replacement prioritization. Its PR-AUC is about 11 times the rule's, and at 10 per 1,000 its precision and recall are each nearly four times the rule's.
+*Figure 8.2: Share of 2025 failures caught as the replacement budget grows, for LightGBM, the SMART 5 rule and random selection.*
 
-### 7.6 Interpretation and Limitations
+### 8.4 Results by Vendor and for Unseen Drive Models
 
-The initial findings support the use of SMART telemetry for identifying elevated hard drive failure risk. Exploratory analysis shows that SMART attributes 5, 197, and 198 are strongly associated with failure.
+Table 8.3 breaks recall at the rule's budget down by vendor. LightGBM catches more failures than the rule for every vendor, and Toshiba is the weakest vendor for both.
 
-For example, nonzero SMART 197 values occur in approximately 41.5% of failed observation windows, compared with 1.2% of healthy windows. Similarly, nonzero SMART 5 values occur in approximately 47.9% of failed windows, compared with 3.4% of healthy windows. These differences indicate that the attributes provide useful warning signals, although they do not identify every failure.
+*Table 8.3: Share of 2025 failures caught at the rule's budget, by vendor.*
 
-Several limitations must be considered:
+| Vendor | Failures | LightGBM | SMART 5 rule |
+|---|---|---|---|
+| HGST | 689 | 87.5% | 67.1% |
+| WDC | 404 | 71.3% | 44.8% |
+| Seagate | 1,499 | 70.8% | 63.4% |
+| Toshiba | 1,130 | 54.4% | 31.9% |
 
-- **Class imbalance:** Failure windows represent a small proportion of the dataset, making precision and recall at practical replacement budgets more informative than accuracy.
-- **Sampling bias:** The training dataset was downsampled to a 20:1 healthy-to-failure ratio, while the calibration and test datasets retain their observed prevalence. This difference can affect the interpretation of predicted probabilities.
-- **Missing telemetry:** Some SMART attributes contain missing values, which may reflect device-specific reporting behavior rather than random data loss.
-- **Drive and manufacturer differences:** Telemetry behavior varies across drive models and manufacturers. Nine of the 72 drive models never appear in the training split, so the model may meet hardware in 2025 that it has not seen before, creating a potential generalization challenge.
-- **Limited model comparison:** Logistic Regression is the only machine learning model evaluated so far. Additional models can be explored in future work to determine whether alternative approaches improve failure detection.
+The clearest weakness is drive models never seen in training. They make up 2.2% of test windows and 147 of the 3,722 failures (4%). LightGBM catches 22.4% of those failures, against 70.9% on familiar drive models. It still beats the rule there (10.2%), but the fleet keeps adding new drive models, so this group will grow over time (Section 10).
 
-Overall, Logistic Regression establishes the initial supervised-learning approach for the project. By combining multiple telemetry features, it provides a foundation for ranking drives according to estimated failure risk and supporting data-driven replacement decisions. Future work will focus on evaluating additional models, refining feature selection, improving probability calibration, and assessing performance across different drives and time periods.
+## 9. Discussion
 
-## 8. Future Work
+### 9.1 Why the Three Ensembles Tied
 
-### 8.1 Remaining Modeling Tasks
+<!-- Mrgaj: why LightGBM, XGBoost and the random forest came out statistically tied, and what tuning showed. -->
 
-In the next step we train 6 models and compare them against the baseline models. All 6 models will have the same inputs chosen from the EDA:
+### 9.2 Why the Tree Models Beat the Others
 
-1. raw values and 30 day changes for S5, S197, S198
-2. drive age
-3. wear counters (S193, and one of S4 or S12, since those two are nearly identical)
-4. temperature
-5. manufacturer
+<!-- Hashim: why the tree models beat logistic regression, the SVM and the single decision tree, tied to the EDA. -->
 
-We leave out vendor normalized values; S10: always zero and S199: no signal. Missing S197 values are kept as missing rather than filled in; models that cannot take missing values (logistic regression, SVM) get the median plus a "not reported" indicator column, as in the baseline (§9.2).
+### 9.3 What the Errors Show
 
-We picked six models to run from simple to complex. This would help test whether the extra complexity results in better predictions.
+The confusion matrix in Table 8.2 says how many failures LightGBM misses; splitting those misses by what the drive looked like says why. We call a failure *warned* if, at the end of its window, the drive showed any of the three strongest warning counters (S5 reallocated, S197 pending or S198 offline uncorrectable sectors), and *silent* otherwise. Table 9.1 splits the 2025 failures this way, at the rule's budget.
 
-| Model | What it does, in plain terms | Why it fits this problem |
-|---|---|---|
-| **Logistic regression** | Gives each input a weight and adds up the evidence into a single risk score. | Simple, fast, and easy to explain. It shows how much each warning sign raises the risk. It needs the very skewed counters log-scaled first (§5.4), so it also tests whether that scaling helps. |
-| **Decision tree** | A flowchart of yes/no questions, such as “Does it have any reallocated sectors?” and “Is it older than five years?” | Matches what the EDA found: any non-zero error count is a red flag. Operators can read the rules directly. On its own, it can memorise the training data, so we limit how deep it grows. |
-| **Random forest** | Hundreds of decision trees, each built on a different random slice of the data, then averaged. | More stable than a single tree. It copes with skewed values and drive-to-drive differences without any rescaling. |
-| **XGBoost** | Builds trees one after another, with each new tree focused on the mistakes of the trees before it. | Usually the strongest method on table-shaped data like ours. It handles missing values (such as S197 on two Toshiba models) by itself, and it picks up combinations like “old drive *and* rising pending sectors.” |
-| **Support vector machine (SVM)** | Finds the boundary that separates failing from healthy drives with the widest possible gap. | A different way of drawing the line from the tree models, which makes it a useful check. It is slow on hundreds of thousands of rows and needs rescaled inputs, so we will train it on a sample. Its scores also need converting into probabilities. |
-| **LightGBM** *(our sixth pick)* | Works like XGBoost, but groups values into bins so it trains much faster. | Built for millions of rows, which matters when the model is retrained on the full fleet. It can take manufacturer directly as a category, so it doesn’t have to be turned into yes/no columns. It is also a direct check on whether XGBoost’s results hold up. |
+*Table 9.1: Warned and silent failures caught at the rule's budget, 2025 test split.*
 
-### 8.2 Model Tuning and Probability Calibration
+| 2025 failures | Count | Share | Caught by LightGBM | Caught by SMART 5 rule |
+|---|---|---|---|---|
+| Warned (S5, S197 or S198 above zero) | 2,443 | 65.6% | **98.0%** | 80.0% |
+| Silent (none of the three) | 1,279 | 34.4% | 13.6% | 0% |
 
-Tuning: Each model's setting such as tree depth and penalty on complexity will be tuned on the training split. Cross validation will be split in such a way that no model is scored on months that came before the months it was trained on.
+On warned failures the model is close to its ceiling: it catches 98.0% of them, against 80.0% for the rule, which watches only S5. **Of the 1,155 failures LightGBM misses, 1,105 (95.7%) are silent.** Almost all of its remaining error is therefore the limit the literature predicted (Section 3): drives that fail without a SMART warning, which Pinheiro et al. concluded readings like these cannot predict.[^pinheiro2007] A better model trained on the same readings has little room left to gain on warned failures, and the 13.6% it catches among silent failures is the only margin left on these inputs.
 
-Rare Failure: Failures will be given extra weight in training so that the models do not learn to simply predict "healthy" every time.
+The false alarms tell the same story from the other side. Of the 159,056 healthy drives LightGBM replaces, 127,745 (80.3%) were showing a warning sign, against 5.5% of all healthy windows. Its false alarms are not random healthy drives; they are drives with sector damage that did not fail within the next 30 days. Some of them may fail later than the 30-day label can see, so the error count overstates how many replacements were truly wasted, by an amount we cannot measure.
 
-### 8.3 Manufacturer-Bias Audit
+Errors also depend on age (Table 9.2). Recall rises from 45.6% for drives under a year old to about 80% from 5 years on, because young drives fail with the least warning. That is also where the model gains most over the rule: under 1 year it catches 45.6% of failures against 21.4%, and from 1 to 2 years 52.9% against 21.8%.
 
-The EDA shows us that failure rates differ by manufacturer (HGST is about 3× WDC), and that different SMART attributes mean different things for some manufacturers. A model could therefore end up learning “HGST drives are risky” instead of reading the actual health signals. To check for these we will:
-1. Report results separately for each manufacturer and for the largest drive models.
-2. Compare the model with and without the manufacturer feature, as a result if the performance drops the model is leaning on the brand rather than drive health.
-3. Check drives that are missing an attribute and see if they are not unfairly flagged.
+*Table 9.2: Failures caught at the rule's budget by drive age (from S9 power-on hours), 2025 test split.*
 
-### 8.4 Final Evaluation and Error Analysis
+| Age (years) | Failures | Failures per 1,000 windows | LightGBM | SMART 5 rule |
+|---|---|---|---|---|
+| Under 1 | 430 | 0.76 | 45.6% | 21.4% |
+| 1 to 2 | 238 | 0.40 | 52.9% | 21.8% |
+| 2 to 3 | 310 | 0.70 | 60.0% | 41.9% |
+| 3 to 4 | 495 | 1.06 | 68.5% | 55.4% |
+| 4 to 5 | 827 | 1.14 | 68.7% | 51.4% |
+| 5 to 6 | 712 | 1.87 | 79.5% | 64.2% |
+| 6 to 8 | 523 | 2.55 | 83.2% | 70.2% |
+| 8 and over | 187 | 1.30 | 80.7% | **84.0%** |
 
-After the final model and its calibrations are locked, we will use the test split to report precision and recall at 1 and 10 replacements per 1,000 drives, PR-AUC, and the F1-score.
+### 9.4 What This Means for Operators
 
-The results will be stored and compared with the SMART 5 rule and random guessing. We will look at the missed failures, false alarms, and how the results change with drive age, manufacturer, and models that are not in the training split. Additionally we will measure how much the 2025 fleet differs from 2023–24, to explain any drop in performance between calibration and test.
+For the stakeholder this project was built for, an operator with a fixed budget of spare drives and technician hours, the result is practical. Replacing the same number of drives the SMART 5 rule flags today, the model would have caught 2,567 of 2025's failures instead of 1,954, cutting unplanned failures from 1,768 to 1,155, a third fewer, with almost the same number of healthy drives replaced (159,056 against 159,669). Every failure moved from the unplanned column to the planned one is a drive replaced before it erodes the redundancy margin described in Section 2.
 
-### 8.5 Timeline and Deliverables
+The model also lets an operator choose the budget, which the rule cannot. At 1 replacement per 1,000 drives each 30-day period, about 1 in 5 replaced drives would have failed (20.4% precision), against about 1 in 83 for the rule at its own budget. A team that can only act on a short list gets a short list worth acting on, and a team with more capacity can move down the ranking (53.0% of failures caught at 10 per 1,000).
 
-| Step | Work | Deliverable | Target date |
-|---:|---|---|---|
-| 1 | Feature set and pipeline from the EDA | `features` notebook | Sun 25 Oct |
-| 2 | Train and tune the six models | `models` notebook, comparison table | Sun 15 Nov |
-| 3 | Probability calibration on the calibration split | Calibrated models, reliability plots | Fri 20 Nov |
-| 4 | Manufacturer-bias audit | Per-vendor results table | Wed 25 Nov |
-| 5 | One-time test evaluation and error analysis | Final results, error analysis | Mon 30 Nov |
-| 6 | Final report and presentation | Report PDF, slides | First week of December |
+Three conditions limit how far this goes:
 
-## 9. Problems and Challenges
+- **The model is good enough as a ranking, not as a forecast.** Its calibrated probabilities over-predicted 2025 by 23% (Section 8.2), so an operator sizing a stock of spare drives from them would overbuy. Using them that way would need periodic recalibration on recent months.
+- **It does not remove the need for redundancy.** About a third of failures are silent and the model catches only 13.6% of those, so failures with no warning remain routine.
+- **It transfers best to fleets like Backblaze's.** On drive models it never saw in training it catches 22.4% of failures against 70.9% on familiar ones (Section 8.4). An enterprise IT team, the second stakeholder in Section 2, can borrow what it learned only if its drives resemble Backblaze's; a fleet of different models would get much weaker results.
 
-### 9.1 Class Imbalance
+For drive manufacturers, the permutation importance gives the evidence Section 2 promised. S197 pending sectors and S5 reallocated sectors carry about 65% of the model's signal, and S1 read error rate a further 16%, while temperature and S199 contribute almost nothing. Because S1's raw value is encoded differently by different manufacturers (Section 11.2), part of its importance may come from telling drive types apart; a standard encoding would let operators use it with confidence.
+
+### 9.5 Surprises
+
+**The rule beats the model on the oldest drives.** For drives 8 years and older, the rule catches 84.0% of failures against LightGBM's 80.7% (Table 9.2), the only group where the rule wins. The cause is visible in where each method spends its budget: the rule spends 20.1% of its replacements on these drives, while LightGBM spends 8.3%, because many old drives carry a few reallocated sectors without failing and the model has learned to discount them. The group holds only 187 failures and 4% of windows, so this is a small cost of a sound trade-off, not a flaw in the model.
+
+**S1 read error rate is the third most important input.** We expected the three sector counters, not S1, to follow S5 and S197. The midterm EDA flagged S1 as encoded differently by Seagate (Section 5.5), so its importance may partly reflect the model telling vendors apart rather than reading errors, and our permutation test cannot separate the two.
+
+**Drives in 2025 showed more warning signs without failing.** The failure rate fell from 2024 to 2025, yet the rule flagged more drives (45.9 per 1,000, against 41.7 on the calibration split), and its precision fell from 1.33% to 1.21%. The same shift explains why the calibrated probabilities over-predicted 2025: the highest-risk drives failed less often than the same scores implied in late 2024. A model calibrated once and left alone drifts, even when its ranking holds.
+
+**Temperature carries almost no signal.** It was one of the inputs planned at the midterm, and drive temperature is a common intuition for failure, yet shuffling it lowers PR-AUC by only 0.003.
+
+### 9.6 What We Cannot Conclude
+
+- **That LightGBM is better than XGBoost or the random forest.** The three are statistically tied on the calibration split (Section 7), and LightGBM was chosen on a tie-break. It is the best-supported choice, not a proven winner.
+- **That the model would work on another company's fleet.** All of our data comes from one operator, and the model is much weaker on drive models it has not seen.
+- **That the model reads drive health rather than brand.** The comparison with and without the vendor feature was not run. Shuffling vendor costs little (0.016), which suggests the model does not lean on it directly, but S1 may carry vendor information indirectly.
+- **Whether silent failures can be predicted at all.** Our data holds only SMART readings. Lu et al. reached much higher scores by adding performance and location data,[^lu2020] which suggests other signals could help, but we cannot test that here.
+- **Whether the over-prediction in 2025 is lasting.** We have one test year, so we cannot tell a one-off shift from a trend.
+- **How many false alarms were really wasted.** The label covers only the next 30 days, so a replaced drive that would have failed in month two counts as a false alarm.
+- **That the important inputs cause failure.** Permutation importance measures what the model relies on, not what makes drives fail, and it was measured on one of the training folds, not on the test year.
+
+## 10. Future Work
+
+<!-- Hashim. Replaces the midterm's Section 8 plan, which is kept in midterm_report.md. -->
+
+### 10.1 Periodic Recalibration on Recent Months
+
+### 10.2 Drive Models Not Seen in Training
+
+### 10.3 The Comparison With and Without Vendor
+
+### 10.4 Checking S1 Within Each Vendor
+
+### 10.5 Signals Beyond SMART
+
+## 11. Problems and Challenges
+
+### 11.1 Class Imbalance
 
 In the natural-rate calibration data, about 1 in 905 drive windows ends in failure. This led to four major problems:
 1. Misleading Metrics: Accuracy can not be used to test how good the model is. If the model guessed healthy for all the drives then it would get an accuracy of about 99.9%. We therefore use precision recall curves to test how good the model is.
@@ -330,17 +380,19 @@ In the natural-rate calibration data, about 1 in 905 drive windows ends in failu
 
 4. Limited Data for some groups. Some models have insufficient failures in the data set for the model to truly understand them. The failure rate estimates are near 0% if normal approximation is used, so we use Poisson confidence intervals to estimate their failure rate.
 
-### 9.2 Missing and Manufacturer-Dependent SMART Attributes
+### 11.2 Missing and Manufacturer-Dependent SMART Attributes
 
 S197 is missing for 2.2% of training rows. Every missing value comes from two Toshiba variants (MG08ACA16TEY, MG07ACA14TEY) that do not report the attribute. As this missingness is not random but tied to the model, mean or median imputation will result in false healthy readings, so we keep these values as 'NaN'. Logistic regression cannot take missing values, so the baseline imputes the median and adds a separate "not reported" indicator column, which keeps the missingness visible to the model.
 
 Another issue we observed is the Vendor specific encoding on the SMART attributes. SMART is only loosely standardised. Seagate stores S1 (read error rate) and S7 (seek error rate) as 48-bit composite values in the tens of millions, while other vendors use different encodings, so the raw values are not comparable across manufacturers. The normalized temperature is the actual °C for Seagate, a falling curve for HGST and a constant 100 for Toshiba. Thus some attributes partly encode the manufacturer rather than the health of the drive.
 
-### 9.3 Temporal Distribution Shift and Unseen Drive Models
+### 11.3 Temporal Distribution Shift and Unseen Drive Models
 
 The training set covers Jan 2023 to Oct 2024 and the test set covers 2025, so evaluation reflects real-world deployment on future data. Train contains 63 of the dataset's 72 drive models, and 67% of the drives in the test set never appear in train, largely because down-sampling removed most healthy windows from train. Capacity is also strongly tied to age (ρ = −0.845): newer drives are bigger. Taking all this into account we decided to use vendor and capacity features rather than raw model identity, and to consider age relative to each model's population.
 
-### 9.4 Challenges Encountered and Workarounds
+### 11.4 Challenges Encountered and Workarounds
+
+<!-- Hashim: add the modeling-phase rows Tyler sent on December 1 to this table. -->
 
 | Challenge | Why it was a problem | Workaround |
 |---|---|---|
@@ -350,7 +402,9 @@ The training set covers Jan 2023 to Oct 2024 and the test set covers 2025, so ev
 | Odds ratios for counters that are always non-zero | "Odds of failure if non-zero" is undefined when nearly every drive is non-zero (e.g. S9, S194) | Reported "n/a" for those attributes and relied on univariate ROC-AUC instead |
 | Vendor-encoded attributes | Apparent signal in S1, S3, S7 and normalized S194/S199 reflects manufacturer, not health | Within-vendor AUC computed alongside pooled AUC; vendor-confounded attributes flagged |
 
-## 10. Conclusion
+## 12. Conclusion
+
+<!-- Tyler. The text below is the midterm conclusion; rewrite it around the final results. -->
 
 Drive replacement today is reactive. The rule operators rely on, flagging any drive with reallocated sectors, catches about half of the drives that fail in the next 30 days, but only about 1 in 75 of the drives it flags actually fails. Our first trained model, logistic regression on SMART readings, their 30-day changes and drive characteristics, ranks drives far better: its PR-AUC is 0.082, against 0.0073 for the rule and 0.0011 for random selection. At a budget of 1 replacement per 1,000 drives, about 1 in 6 drives it flags goes on to fail. For an operator with a fixed weekly budget of spare drives and technician hours, that is the difference between a list that is mostly noise and one worth acting on.
 
