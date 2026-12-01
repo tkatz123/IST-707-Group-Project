@@ -3,6 +3,41 @@
 What actually got done, newest week first. One entry per week, per person.
 Forward-looking plans live in [WORKPLAN.md](WORKPLAN.md).
 
+## Week of November 30 to December 6, 2026
+
+### Tyler Katz
+
+- **December 1: sent Hashim the modeling-phase rows for Section 11**
+  (Problems and Challenges): nine rows of challenge, cause and workaround,
+  drawn from this log and `WORKPLAN.md`, for the table in 11.4.
+- **December 1: restructured `final_report.md` to the final rubric.**
+  Renumbered it to 7 Experiments, 8 Best Model, 9 Discussion, 10 Future Work,
+  11 Problems and Challenges and 12 Conclusion; removed the midterm's Best
+  Model So Far and Future Work plan (both remain in `midterm_report.md`);
+  added headings and notes for every teammate section, matching the November
+  22 split email; and fixed the in-text section references.
+- **Trimmed sections 1 to 4** from about 2,830 to 2,410 words, keeping every
+  figure and citation, and added to 4.2 the 40 inputs every model uses,
+  checked against each notebook's `build_features`.
+- **Wrote Changes Since the Midterm:** the midterm feedback and seven changes
+  of course (LightGBM as the final model, one shared and wider feature set,
+  logistic regression at 0.0750 rather than 0.082, the SVM on all of train,
+  the partly run vendor audit, F1 dropped, and calibration over-predicting
+  2025).
+- **Drafted Section 8, Best Model:** the tuned settings and what
+  "statistically tied" means, calibration, the 2025 test results with a
+  confusion matrix at the rule's budget, and results by vendor and for drive
+  models never seen in training.
+- **Drafted Discussion 9.3 to 9.6:** what the errors show (95.7% of missed
+  failures are silent), what the results mean for operators, surprises, and
+  what the evidence cannot support. Every number in sections 8 and 9 comes
+  from the saved outputs of `final_evaluation.ipynb`,
+  `feature_importance.ipynb`, `LIGHTGBM_v1.ipynb` and `test_results.csv`.
+- **AI use this week, for the disclosure:** at my request, Claude trimmed
+  sections 1 to 4, wrote the 4.2 feature paragraph, Changes Since the
+  Midterm, Section 8 and sections 9.3 to 9.6, restructured the headings, and
+  drafted the Section 11 rows.
+
 ## Week of November 16 to 22, 2026
 
 ### Tyler Katz
