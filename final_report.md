@@ -73,9 +73,9 @@ The exploratory data analysis was carried out in the `EDA_HDD_Failure.ipynb` fil
 
 ### 5.1 Class Imbalance and the Prior Shift Between Train and the Natural-Rate Fleet
 
-We examined the failure rate in each split with the 95% Wilson confidence interval overall for each window. As the failures are very rare in the original data, the train set was rebalanced. A model trained on the 1:20 ratio over-predicts failure and gives out a lot of false positives. Also, a model that predicted every drive to be healthy would get an accuracy of about 99.9% on the natural-rate data, which is misleading.
 
-As a result we came to the conclusion that there is a severe imbalance. The train has 1 failure : 20 healthy (4.76%). Calib is about 1 : 905 (0.110%), a 43× gap. After undoing the down-sampling (each kept healthy window stands for about 36 real ones), the train-period rate is 0.139%, close to calib’s 0.110%, so most of the gap comes from the sampling. A classifier trained on this data will over predict failure. To counter this we need to take into account PR-AUC or set a false alarm rate and recalibrate the predicted probabilities on the calibration split.
+Train has 1 failure for every 20 healthy windows (4.76%), while calib has 1 in 905 (0.110%), a 43× gap (split sizes are in Section 4.2). Once the down-sampling is undone (each kept healthy window stands for about 36 real ones), the train-period rate is 0.139%, close to calib's, so the sampling causes most of that gap. Two things follow. Accuracy is useless, because predicting "healthy" for everything scores about 99.9%. And a model trained at 20:1 over-predicts failure, so we rank with PR-AUC and recalibrate the probabilities on calib.
+
 
 | Split | Period | Drive-windows | Failures | Failure rate (95% Wilson CI) | Healthy : failed |
 |---|---|---|---|---|---|
@@ -85,11 +85,9 @@ As a result we came to the conclusion that there is a severe imbalance. The trai
 
 ### 5.2 Analysis 2: Who Fails? Manufacturer, Model and Age
 
-In this analysis we calculate annual failure rate (AFR) for all the manufacturers, and for the 15 most common drive models. We use the calibration split, which keeps the natural failure rate (1 in 905); the test split is held out until final evaluation. We also check if failure is independent of the model and plot AFR against drive age. This will help us determine whether failure depends on the drive model. If it does, a model could learn the drive's brand or model name instead of its health, which the results by vendor in §8.4 and the planned comparison with and without vendor in §10.3 address.
+Using the calibration split, HGST drives fail at 2.61% a year, about 3× WDC's 0.85%, and HGST's interval overlaps no other vendor's. Across the 15 models with at least 5,000 windows, failure depends on the model (χ² = 113.9, dof = 14, p ≈ 10⁻¹⁷), but the effect is small (Cramér's V = 0.020). Because failure varies by vendor, a model could learn the brand instead of the drive's health. Section 8.4 checks results by vendor, and Section 10.3 covers the comparison with and without vendor.
 
-The results show that HGST drives fail at 2.61% per year, about 3× WDC’s 0.85%, and HGST’s confidence interval does not overlap with any other vendor’s. Across the 15 models with at least 5,000 windows, a χ² test of independence rejects "failure does not depend on the model" (χ² = 113.9, dof = 14, p ≈ 10⁻¹⁷). However, Cramér’s V is only 0.020, a small effect, so the tiny p-value mostly reflects the large sample.
-
-We also determined that age does not follow the classic reliability curve, as AFR is 0.92% in the first year, dips to about 0.68% in the second, rises to 3.56% at 5–6 years, and then falls to 1.48% from 7 up to 8 years and 0.88% from 8 up to 10. Another observation is that capacity also has a hand in drive failure. The older 12 TB drives fail most often (2.21%) and 16 TB drives least (0.83%).
+Age does not follow the classic reliability curve: AFR is 0.92% in year one, dips to 0.68% in year two, peaks at 3.56% at 5–6 years, then falls to 1.48% at 7–8 and 0.88% at 8–10. Capacity matters too:
 
   | Capacity | 8 TB | 12 TB | 14 TB | 16 TB | 22 TB |
   |---|---|---|---|---|---|
@@ -97,42 +95,31 @@ We also determined that age does not follow the classic reliability curve, as AF
 
 ### 5.3 Analysis 3: SMART Signatures of Failing vs Healthy Drives
 
-In this analysis we check how different the failing values of the 14 SMART attributes are to the healthy ones. We check the % of non-zero values by class and the odds ratio of failure with non-zero values. This will help tell us which attributes carry a signal and whether it is the presence or the size of the value that matters.
 
-The following table shows the attributes, what percentage of the failed drives had a non-zero value for that attribute and the 95% confidence interval.
+We compared how often each attribute is non-zero in failing and healthy windows.
 
 | Attribute | % non-zero, healthy | % non-zero, failed | Odds ratio (95% CI) |
 |---|---:|---:|---:|
 | S5 Reallocated Sectors | 3.4% | **47.9%** | 25.9 (24.6–27.3) |
 | S197 Current Pending Sectors | 1.2% | **41.5%** | **59.0 (55.4–62.9)** |
 | S198 Offline Uncorrectable | 0.8% | **30.9%** | 55.9 (52.0–60.2) |
-| S9 Power-On Hours | Always > 0 | Always > 0 | N/A |
-| S4 Start/Stop Count | Always > 0 | Always > 0 | N/A |
-| S12 Power Cycle Count | Always > 0 | Always > 0 | N/A |
-| S193 Load/Unload Cycles | Always > 0 | Always > 0 | N/A |
-| S7 Seek Error Rate | 42.0% | 54.8% | 1.67 |
 | S1 Read Error Rate | 42.1% | 57.3% | 1.84 |
-| S3 Spin-Up Time | 50.4% | 35.3% | 0.54 |
-| S194 Temperature | Always > 0 | Always > 0 | N/A |
+| S7 Seek Error Rate | 42.0% | 54.8% | 1.67 |
 | S192 Power-Off Retract | 87.7% | 89.9% | 1.24 |
 | S199 UltraDMA CRC Errors | 1.4% | 1.6% | 1.09 (0.9–1.3) |
-| S10 Spin Retry Count | 0.0% | 0.0% | N/A |
+| S3 Spin-Up Time | 50.4% | 35.3% | 0.54 |
 
-S5, S197, S198 are seen to be the three most dominant precursors. A non-zero value for these three attributes significantly raises the odds of failure. However they are not sufficient on their own because about half of the failing drives have S5 = 0. Drives that fail suddenly, for example due to electronics, motor or head failure, give no warning in these counters, which caps the recall that SMART alone can achieve.
+S4, S9, S12, S193 and S194 are always above zero, so they have no odds ratio, and S10 is always zero. S5, S197 and S198 are the strongest warning signs. A non-zero value raises the odds of failure sharply, but about half of failing drives have S5 = 0. Drives that fail suddenly (electronics, motor or heads) give no warning in these counters, which caps the recall that SMART alone can reach.
 
 ### 5.4 Analysis 4: Raw vs Normalized SMART Values (What Normalization Does)
 
-Every SMART attribute has a RAW and a NORMALIZED value. The RAW value is the physical value of the drive while the normalized value is a 1–253 score that the vendor's firmware derives from the raw value using a formula the vendor does not publish. The purpose of normalization is to put every attribute on a common "health" scale, where 100 (or 200) means healthy and a falling value means degradation. In this section we test whether that normalization helps or hurts prediction. This will let us determine which of the SMART columns to keep and how to scale them.
+Each attribute has a raw value and a vendor "normalized" score from 1 to 253, computed with an unpublished formula. Normalization throws away most of the detail (Figure 5.1). S1 goes from 72,495 raw values to 80 normalized levels, S7 from 72,332 to 48 and S9 from 53,344 to 100. Normalized S5 stays at 100 until thousands of sectors have been reallocated, which hides the early warning. Toshiba's normalized S9 bottoms out at 1 at about 40,000 hours, so every older Toshiba drive looks the same.
 
-The raw values have up to about 72,000 different values, while the normalized values have fewer than 130. This results in a significant amount of detail getting thrown away. For S5, the normalized value stays at 100 until there are thousands of reallocated sectors. The early warning we saw previously is invisible on the normalized scale. For S9, Toshiba's normalized value hits the floor of 1 at about 40,000 h (4.6 years), so every older Toshiba drive looks the same.
-![Image 5.4A](documents/images/5.4A.png)
+![Figure 5.1](documents/images/5.4A.png)
 
-Normalization has compressed large numbers of raw values into a few levels:
-- S1: 72,495 raw values → 80 normalized levels
-- S7: 72,332 → 48
-- S9: 53,344 → 100
+*Figure 5.1: Distinct raw and normalized values for each SMART attribute in the training split (log scale).*
 
-In the case of temperature: Seagate's normalized value is the temperature in °C (median 32). HGST uses a falling curve (median 176). Toshiba reports a constant 100. WDC reports about 59 on its own scale. Even though the actual temperatures are almost the same (32–35 °C). S199's normalized baseline is 100 for WDC and 200 for all other vendors. Through this analysis we conclude that training the model on raw SMART values will lead to better results. We need to keep vendor as an explicit feature and drop the normalized values that are duplicates or are confounded with vendor.
+Normalized values also encode the vendor. Normalized temperature is the actual °C for Seagate (median 32), a falling curve for HGST (median 176), a constant 100 for Toshiba and about 59 for WDC, although all of them run at 32–35 °C. S199's normalized baseline is 100 for WDC and 200 for every other vendor. We therefore use raw values only and keep vendor as an explicit feature.
 
 ### 5.5 Analysis 5: Correlation, Redundancy and Degradation
 
@@ -142,15 +129,13 @@ Correlated features waste model capacity and make linear coefficients unstable. 
 
 | Pair | Spearman ρ | Meaning |
 |---|---|---|
-| S4 Start/Stop ↔ S12 Power Cycles | **+0.997** | Effectively the same variable; keep one |
-| S1 Read Error ↔ S7 Seek Error | +0.901 | Both Seagate-encoded composites (vendor artefact) |
+| S4 Start/Stop ↔ S12 Power Cycles | **+0.997** | Effectively the same variable |
+| S1 Read Error ↔ S7 Seek Error | +0.901 | Both encoded by Seagate as composites (a vendor artefact) |
 | S9 Power-On Hours ↔ Capacity | **−0.845** | Bigger drives are newer, so age and capacity are confounded |
 | S197 Pending ↔ S198 Uncorrectable | +0.803 | Related but not identical; keep both |
 | S3 Spin-Up ↔ S7 / S1 / S193 | −0.74 to −0.76 | Vendor encoding again |
 
-We can see clear correlation between S4 and S12 so we can drop one. S1 and S7 also have a high correlation and their correlation with other attributes is similar thus one of them could also be dropped. S197 and S198 are strongly related but their correlation with other attributes is not identical, so both stay.
-
-The following table shows the attribute and the degradation it has during the final 30 days.
+We also checked whether the change within a window adds signal beyond the level:
 
 | Attribute | AUC of level | AUC of change | % failed with an increase | % healthy with an increase | Lift |
 |---|---|---|---|---|---|
@@ -160,8 +145,7 @@ The following table shows the attribute and the degradation it has during the fi
 | S193 Load/Unload | 0.602 | 0.567 | 80.0% | 69.8% | 1.1× |
 | S9 Power-On Hours | 0.632 | 0.511 | 99.9% | 99.9% | 1.0× |
 
-This table shows that many failing drives gain error counters in their final 30 days, while very few healthy drives do. On its own, the change is slightly weaker than the level (S5: 0.656 vs 0.725). Many failing drives already had errors at the start of the window. S9 rises in almost every window for both classes. 
-
+Many failing drives gain error counts in their last 30 days, while very few healthy drives do. On its own, the change ranks slightly worse than the level, because many failing drives already had errors at the start of the window, so the two carry different information.
 ## 6. Baselines
 
 Both baselines are built in `baselines/baseline_models.ipynb` and scored on the calibration split, which keeps the natural failure rate of about 1 in 905. The test split stays closed until final evaluation.
@@ -287,7 +271,16 @@ The clearest weakness is drive models never seen in training. They make up 2.2% 
 
 ### 9.2 Why the Tree Models Beat the Others
 
-<!-- Hashim: why the tree models beat logistic regression, the SVM and the single decision tree, tied to the EDA. -->
+The three tree ensembles beat logistic regression, the SVM and the single decision tree on the calibration split (PR-AUC 0.110 to 0.118 against 0.074 to 0.086), and the paired bootstrap shows the gap is not noise (Section 7.6). The EDA explains why. The signal has four features, and trees suit all four:
+
+- **Counters that are mostly zero.** S5, S197 and S198 are zero for 97 to 99% of healthy drives (Section 5.3). What matters most is whether a counter is above zero, which a tree captures in one split. Logistic regression must squeeze these counters through a signed log and give each a single weight, so a jump from 0 to 1 and a jump from 100 to 101 count almost alike.
+- **Threshold effects.** Risk jumps at a cutoff rather than rising steadily (odds ratios of 26 to 59 for any non-zero value). Trees split on cutoffs directly. The SVM did best with a very small `gamma` (Section 7.3), which is close to a linear boundary, so in practice it behaved much like logistic regression.
+- **S5 and S197 together.** In the decision tree, training windows showing both S5 and S197 fail 75% of the time, against 1.9% with neither. That is an interaction: one counter matters more when the other is also above zero. Trees model this by splitting on one inside the other. A linear model only adds the two up, unless the interaction is written in by hand.
+- **Changes within the window.** A rising counter is 54× (S5) to 97× (S198) more common in failing drives (Section 5.5). Permutation importance confirms it: the change in S5 is the single most important column (a PR-AUC drop of 0.058, against 0.034 for its last value), and S197 follows the same order.
+
+Permutation importance also confirms that the ensembles rely on exactly these signals: S197 and S5 together carry about 65% of the drop in PR-AUC (Section 8).
+
+**Why one tree is not enough.** The single decision tree uses the same splits but has only one set of them. Its scores take only as many values as it has leaves, so many drives tie, and its largest leaf still holds 27.5% of training failures. The random forest averages hundreds of trees and the boosted models add many small corrections, which gives each drive its own score and a much finer ranking.
 
 ### 9.3 What the Errors Show
 
@@ -355,17 +348,26 @@ For drive manufacturers, the permutation importance gives the evidence Section 2
 
 ## 10. Future Work
 
-<!-- Hashim. Replaces the midterm's Section 8 plan, which is kept in midterm_report.md. -->
-
 ### 10.1 Periodic Recalibration on Recent Months
+
+Calibrated once on late 2024, the model expected 23% more failures than 2025 produced (Section 8.2), although its ranking held up. Refitting the sigmoid on the latest one or two months, on a regular schedule, would keep the probabilities usable for planning spare-drive stock.
 
 ### 10.2 Drive Models Not Seen in Training
 
+On drive models it never saw in training, the model catches 22.4% of failures against 70.9% on familiar ones (Section 8.4). Next steps are to retrain often enough that new models enter the training data quickly, and to test features that describe a drive without naming its model (vendor, capacity, age).
+
 ### 10.3 The Comparison With and Without Vendor
+
+The midterm planned to train the model with and without the vendor feature, to check whether it leans on brand rather than health. This was not run. Shuffling vendor costs only 0.016 PR-AUC, which suggests little direct reliance, but a model retrained without vendor is the proper test.
 
 ### 10.4 Checking S1 Within Each Vendor
 
+S1 read error rate is the third most important input, but Seagate encodes it differently from other vendors (Section 5.5). Measuring S1's importance separately within each vendor would show whether it measures read errors or just tells vendors apart.
+
 ### 10.5 Signals Beyond SMART
+
+About a third of 2025 failures were silent, and the model catches only 13.6% of them (Section 9.3). SMART data cannot predict these. Lu et al. reached much higher scores by adding performance and location data, so the next gain needs data that Backblaze does not publish.
+
 
 ## 11. Problems and Challenges
 
@@ -378,11 +380,11 @@ In the natural-rate calibration data, about 1 in 905 drive windows ends in failu
 
 3. Cost of False Positives: The EDA shows how hard precision will be. S5 is non-zero for 47.9% of failing windows but also for 3.4% of healthy ones. At the natural rate of about 905 healthy windows per failure, a simple "S5 is non-zero" rule would be right only about 1.3% of the time (§6.1). Thus the threshold we choose must be explicit and not a default value.
 
-4. Limited Data for some groups. Some models have insufficient failures in the data set for the model to truly understand them. The failure rate estimates are near 0% if normal approximation is used, so we use Poisson confidence intervals to estimate their failure rate.
+4. Limited data for some groups: some drive models have so few failures that a normal-approximation interval gives impossible negative bounds, so the EDA uses exact Poisson intervals for their failure rates. In 2025 the same problem shows up as weak results on drive models never seen in training (Section 8.4).
 
 ### 11.2 Missing and Manufacturer-Dependent SMART Attributes
 
-S197 is missing for 2.2% of training rows. Every missing value comes from two Toshiba variants (MG08ACA16TEY, MG07ACA14TEY) that do not report the attribute. As this missingness is not random but tied to the model, mean or median imputation will result in false healthy readings, so we keep these values as 'NaN'. Logistic regression cannot take missing values, so the baseline imputes the median and adds a separate "not reported" indicator column, which keeps the missingness visible to the model.
+S197 is missing for 2.2% of training rows. Every missing value comes from two Toshiba variants (MG08ACA16TEY, MG07ACA14TEY) that do not report the attribute. This missingness is tied to the model, not random, so filling it with the median alone would make these drives look healthy. XGBoost and LightGBM keep the values missing and handle them natively; the other four models fill in the median and add a "was missing" indicator column, so the gap stays visible.
 
 Another issue we observed is the Vendor specific encoding on the SMART attributes. SMART is only loosely standardised. Seagate stores S1 (read error rate) and S7 (seek error rate) as 48-bit composite values in the tens of millions, while other vendors use different encodings, so the raw values are not comparable across manufacturers. The normalized temperature is the actual °C for Seagate, a falling curve for HGST and a constant 100 for Toshiba. Thus some attributes partly encode the manufacturer rather than the health of the drive.
 
@@ -401,6 +403,15 @@ The training set covers Jan 2023 to Oct 2024 and the test set covers 2025, so ev
 | Zero-inflated, heavy-tailed counters | Means, Pearson correlation and t-tests dominated by outliers | Non-parametric tests (Spearman, Kruskal–Wallis, Wilcoxon signed-rank), odds ratios, log-scale plots |
 | Odds ratios for counters that are always non-zero | "Odds of failure if non-zero" is undefined when nearly every drive is non-zero (e.g. S9, S194) | Reported "n/a" for those attributes and relied on univariate ROC-AUC instead |
 | Vendor-encoded attributes | Apparent signal in S1, S3, S7 and normalized S194/S199 reflects manufacturer, not health | Within-vendor AUC computed alongside pooled AUC; vendor-confounded attributes flagged |
+| Before-tuning and after-tuning scores could not be compared | Untuned models were first scored on calib (failures about 1 in 905) and tuned models on the training folds (1 in 21), so the jump came mostly from the failure rate, not tuning | Rescored every untuned model on the same 4 time-based folds as the search |
+| Two models ran on an older copy of the modeling table | The random forest and XGBoost ran on the table from before the SSD fix (170,205 train and 297,879 calib rows, against 169,827 and 297,009), so their folds and calib predictions did not line up with the other models | Reran both on the current table on November 21, with widened grids |
+| Best values on the edge of the search grid | A winner on the edge means the true best may lie outside the grid (the decision tree's leaf size, all three SVM values in its first round, LightGBM's num_leaves and min_child_samples) | Widened each grid and reran until the best value sat inside it |
+| An exact kernel SVM could not fit the training data | SVC cannot fit about 170k rows in reasonable time | Approximated the RBF kernel with Nystroem and trained a LinearSVC on it |
+| Calib is noisy | Only 328 failures; two LightGBM settings tied on the folds (0.5985 and 0.5987) scored 0.1089 and 0.1183 on calib | 1,000-draw paired bootstrap and a decision rule; the three ensembles tied, and the tie was broken on time-CV PR-AUC |
+| Predicted probabilities about 25 times too high | Training is sampled to 20:1, so the mean prediction was 0.0278 against an actual rate of 0.0011 | Sigmoid calibration fit on calib (`cv="prefit"` was removed in scikit-learn 1.9, so the model is wrapped in `FrozenEstimator`) |
+| Calibration transferred to 2025 only in part | Expected 4,590 failures in 2025 against 3,722 actual (23% too many), almost all in the top tenth | Ranking metrics are the primary result; probabilities are reported with this limit; recalibration is in Future Work |
+| Test windows from the same drive are not independent | Each drive contributes about 10 windows, so resampling windows would understate the uncertainty | The test PR-AUC interval (0.099 to 0.118) comes from a bootstrap that resamples drives |
+| Saved models would not load in a new notebook | Pickle stores `build_features` and `signed_log` by name, not by code | The comparison and final evaluation notebooks define those functions before `joblib.load` |
 
 ## 12. Conclusion
 

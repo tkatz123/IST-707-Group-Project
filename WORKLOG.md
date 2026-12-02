@@ -38,6 +38,9 @@ Forward-looking plans live in [WORKPLAN.md](WORKPLAN.md).
   Midterm, Section 8 and sections 9.3 to 9.6, restructured the headings, and
   drafted the Section 11 rows.
 
+### Hashim Khan
+- **December 2: drafted my final report sections:** trimmed Section 5 by about a third (removed the split table that repeated 4.2, fixed the capacity table, added the Figure 5.1 caption, updated the test-split lines, pointed forward to permutation importance); wrote 9.2 (why the tree models beat the others); wrote Section 10, Future Work; updated Section 11 and added Tyler's modeling-phase rows to 11.4.
+
 ## Week of November 16 to 22, 2026
 
 ### Tyler Katz
@@ -137,6 +140,10 @@ Forward-looking plans live in [WORKPLAN.md](WORKPLAN.md).
   decision tree section 8 code and the `final_evaluation.ipynb` sections 1 to 6
   code are Tyler's.
 
+### Hashim Khan
+
+- **November 14: ran and pushed both notebooks** (commit `e91f0c0`). Random forest: time-CV 0.575, calib 0.0869. XGBoost: time-CV 0.593, calib 0.1251. Both ran on the older modeling table (297,879 calib rows), so Tyler reran them on the current table on November 21.
+
 ## Week of November 9 to 15, 2026
 
 ### Tyler Katz
@@ -211,6 +218,11 @@ Forward-looking plans live in [WORKPLAN.md](WORKPLAN.md).
 - The markdown in sections 6.2 and 7 was drafted with AI assistance; the code
   is Tyler's. To be recorded in the AI-use disclosure.
 
+### Hashim Khan
+
+- **November 13: reviewed the random forest notebook.** Found that the saved results did not match the notebook's own search, that the calib predictions had 297,879 rows instead of 297,009, and that `min_samples_leaf` sat on the edge of the grid. Also noted that the untuned and tuned models used different `class_weight` settings, and that the saved pipeline needs `build_features` defined before `joblib.load`.
+- **November 14: ran and pushed both notebooks** (commit `e91f0c0`). Random forest: time-CV 0.575, calib 0.0869. XGBoost: time-CV 0.593, calib 0.1251. Both ran on the older modeling table (297,879 calib rows), so Tyler reran them on the current table on November 21.
+
 ## Week of November 2 to 8, 2026
 
 ### Tyler Katz
@@ -224,7 +236,8 @@ Forward-looking plans live in [WORKPLAN.md](WORKPLAN.md).
 
 ### Hashim Khan
 
-- No commits this week.
+- **November 7: completed steps 3 and 5 of the code plan for the random forest and XGBoost.** Wrote the section 6.2 code (the untuned model scored with `cross_validate` on the same 4 time folds and four metrics as the search) and the section 7 code (the tuned model loaded from `Models/artifacts/` and scored once on calib, with predictions saved to `rf_calib_preds.csv` and `xgb_calib_preds.csv`). Saved them as new notebooks, `RANDOM FOREST_v3.ipynb` and `XGBoost_V2.ipynb`, leaving the earlier versions unchanged.
+
 
 ### Mrgaj Iyer
 
@@ -268,6 +281,11 @@ Forward-looking plans live in [WORKPLAN.md](WORKPLAN.md).
 - Time-CV PR-AUC so far: random forest 0.573, SVM 0.551, decision tree 0.548.
 - The markdown in both notebooks was drafted with AI assistance; to be
   recorded in the AI-use disclosure.
+
+### Hashim Khan
+- **October 27: built and tuned the random forest** (`RANDOM FOREST_annotated.ipynb`, later renamed `RANDOM FOREST_v2.ipynb`), with the shared features, preprocessing and time-based folds. Untuned calib PR-AUC 0.0995; tuned time-CV PR-AUC 0.573 (std 0.032) after a 36-minute randomized search.
+- **October 28: fixed bugs in the random forest notebook** and saved the ranked results to `rf_search_results_ranked.csv`.
+- **October 29: built and tuned XGBoost** (`XGBoost_V1.ipynb`) on the same features and folds, leaving missing values for XGBoost to handle itself. Untuned calib PR-AUC 0.0927; tuned time-CV PR-AUC 0.595 (std 0.030), 5.6-minute search.
 
 ## Week of October 13 to 19, 2026
 
