@@ -350,23 +350,23 @@ For drive manufacturers, the permutation importance gives the evidence Section 2
 
 ### 10.1 Periodic Recalibration on Recent Months
 
-Calibrated once on late 2024, the model expected 23% more failures than 2025 produced (Section 8.2), although its ranking held up. Refitting the sigmoid on the latest one or two months, on a regular schedule, would keep the probabilities usable for planning spare-drive stock.
+The model was calibrated once, on late 2024 data, and by 2025 it expected 23% more failures than actually happened (Section 8.2). However its ranking of drives still held up, so the issue is the probability scale, not the order. The drive fleet changes over time as older models retire and new ones arrive, so a calibration fitted on one period drifts. A simple fix is to refit the sigmoid calibrator on the latest one or two months of data on a regular schedule, such as monthly. This is cheap because only the calibrator is refitted, not the whole model. It would keep the probabilities usable for planning spare drive stock and replacement budgets. 
 
 ### 10.2 Drive Models Not Seen in Training
 
-On drive models it never saw in training, the model catches 22.4% of failures against 70.9% on familiar ones (Section 8.4). Next steps are to retrain often enough that new models enter the training data quickly, and to test features that describe a drive without naming its model (vendor, capacity, age).
+The model does much worse on drive models it never saw in training: it catches 22.4% of their failures, against 70.9% on familiar ones (Section 8.4). This matters in practice because data centers add new drive models every year, and those drives would be the least protected. Two steps could help. First, retrain the model often enough that new drive models enter the training data soon after they are deployed. Second, test features that describe a drive without naming its exact model, such as vendor, capacity and age. These would let the model apply what it learned from similar drives to new ones. Comparing recall on unseen models before and after would show whether this works. 
 
 ### 10.3 The Comparison With and Without Vendor
 
-The midterm planned to train the model with and without the vendor feature, to check whether it leans on brand rather than health. This was not run. Shuffling vendor costs only 0.016 PR-AUC, which suggests little direct reliance, but a model retrained without vendor is the proper test.
+The midterm planned to train the model twice, with and without the vendor feature, to check whether it predicts failure from drive health or simply learns which brands fail more often. This comparison was not run. Permutation importance gives a partial answer: shuffling vendors costs only 0.016 PR-AUC, which suggests the model does not rely much on vendors directly. However, permutation importance can understate a feature's role when other inputs carry the same information, such as attributes that only some vendors report. The proper test is a model retrained without a vendor and scored on the same calibration and test splits. If its PR-AUC barely drops, the model is learning health signals rather than brand. 
 
 ### 10.4 Checking S1 Within Each Vendor
 
-S1 read error rate is the third most important input, but Seagate encodes it differently from other vendors (Section 5.5). Measuring S1's importance separately within each vendor would show whether it measures read errors or just tells vendors apart.
+S1 read error rate is the third most important input, but Seagate encodes it differently from other vendors (Section 5.5), so its values cannot be compared across brands. This raises the question of whether S1 actually measures read errors or simply helps the model tell vendors apart. Measuring S1's importance separately within each vendor would answer this. If shuffling S1 still lowers PR-AUC within Seagate drives alone, and within the other vendors alone, it carries real health information. If its importance disappears within each vendor, it was mostly acting as a vendor flag. The result would show whether S1 should be kept as it is, normalized per vendor, or dropped. 
 
 ### 10.5 Signals Beyond SMART
 
-About a third of 2025 failures were silent, and the model catches only 13.6% of them (Section 9.3). SMART data cannot predict these. Lu et al. reached much higher scores by adding performance and location data, so the next gain needs data that Backblaze does not publish.
+About a third of 2025 failures were silent: the drives showed no warning signs in their SMART data before failing, and the model catches only 13.6% of them (Section 9.3). More tuning cannot fix this, because the information is not in the data. Lu et al. reached much higher scores by adding performance data, such as disk latency, and location data, such as the drive's position in the server rack. Backblaze does not publish either, so the next real gain needs a dataset that includes them, or a partnership with an operator that collects them. Until then, silent failures set a ceiling on what any SMART-based model can achieve.
 
 
 ## 11. Problems and Challenges
