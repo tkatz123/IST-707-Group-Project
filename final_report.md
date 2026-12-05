@@ -173,32 +173,96 @@ The rule is about 12 times better than random at picking failing drives, but alm
 
 ## 7. Experiments
 
-<!-- Mrgaj. Facts only; interpretation goes in Section 9.1. -->
+This section reports how the six models were trained, tuned and compared. Interpretation of the results is in Section 9.
 
 ### 7.1 Evaluation Protocol
 
-<!-- Mrgaj: stated once. Four expanding time-based folds on train with a one-window gap, PR-AUC for tuning, the calibration split only for comparing models, test scored once. -->
+Every model follows the same protocol, so their scores compare directly:
+
+- **Inputs:** the 40 shared inputs from Section 4.2, built by the same `build_features` function in every notebook.
+- **Tuning folds:** four expanding time-based folds on the training split. Each fold trains on all windows before its validation block and skips one window in between, because a window's label looks one window ahead. The folds train on 28,508 to 128,057 windows and validate on 31,106 to 37,027. Random K-fold splits were not used, because they would put a drive's later windows in training and its earlier ones in validation.
+- **Tuning metric:** PR-AUC (average precision), averaged over the four folds. Precision, recall and F1 at each model's default cut-off were recorded alongside it. Failures in the training folds are 1 in 21 because of the sampling, so fold scores are far higher than calibration-split scores and are only compared with each other.
+- **Model choice:** each tuned model was scored once on the calibration split (297,009 windows, 328 failures, the true failure rate), and the models were compared only on those saved scores. Nothing was tuned on it.
+- **Test:** the 2025 split was opened once, for the chosen model only (Section 8).
 
 ### 7.2 Model Families
 
-<!-- Mrgaj: the six families and why each was tried. -->
+| Model | Why it was tried | Preprocessing beyond the shared inputs |
+|---|---|---|
+| Logistic regression | Linear, interpretable reference; the midterm's first trained model | Median imputation with missing indicators, signed log, standard scaling; failures weighted up |
+| Decision tree | A model that can be read as rules (Li et al.[^li2014]) | Median imputation with missing indicators; failures weighted up |
+| Support vector machine | Used on SMART data by Murray et al.[^murray2005] | As logistic regression; RBF kernel approximated with Nystroem, then a linear SVM, so it can train on all 169,827 rows |
+| Random forest | Bagged trees, compared on Backblaze data by Aussel et al.[^aussel2017] | Median imputation with missing indicators; failures weighted up |
+| XGBoost | Gradient-boosted trees, also compared by Aussel et al. | None: missing values handled natively; failure weight searched |
+| LightGBM | A second boosting library, with leaf-wise tree growth | None: missing values handled natively; failure weight searched |
+
+The signed log in logistic regression and the SVM compresses the raw counters, which span several orders of magnitude, so a few drives with huge counts do not dominate the fit.
 
 ### 7.3 Hyperparameter Search
 
-<!-- Mrgaj: a table of each model's search space and the values it landed on. -->
+Each model was first fit with standard settings (Section 7.4), then searched on the four folds. Grid search was used where the space was small; otherwise a randomized search drew a fixed number of combinations.
+
+*Table 7.1: Search space and best settings for each model.*
+
+| Model | Search | Parameters searched | Best settings |
+|---|---|---|---|
+| Logistic regression | Grid, 36 combinations | `C` (0.001 to 100), penalty (l1, l2, elastic net), solver | `C`=100, l2, liblinear |
+| Decision tree | Random, 100 of 4,320 | depth, leaf size, split size, criterion, `max_features`, leaf cap, pruning (`ccp_alpha`) | depth 15, leaf 100, split 10, entropy, all features, no leaf cap, `ccp_alpha`=1e-5 |
+| SVM | Grid, 9 combinations | `C`, kernel `gamma` (1,000 Nystroem components) | `C`=100, `gamma`=0.0003 |
+| Random forest | Random, 30 of 3,072 | trees, depth, split size, leaf size, `max_features`, leaf cap | 800 trees, depth 12, split 10, leaf 20, `max_features`=0.5, 1,000 leaves |
+| XGBoost | Random, 100 of 62,208 | trees, learning rate, depth, `min_child_weight`, row and column sampling, `gamma`, L2 penalty, failure weight | 500 trees, learning rate 0.04, depth 4, `min_child_weight`=0.5, all rows, 50% of columns, `gamma`=0, L2 1, failure weight 0.5 |
+| LightGBM | Random, 100 of 49,152 | leaves, learning rate, trees, `min_child_samples`, row and column sampling, L2 penalty, failure weight | 31 leaves, learning rate 0.03, 400 trees, `min_child_samples`=5, 80% of rows, 40% of columns, no L2, failure weight 1 |
+
+For logistic regression, XGBoost, LightGBM and the random forest, the best scores formed a plateau: the top settings sat within 0.001 to 0.003 of each other while spanning very different values (for XGBoost, 150 to 800 trees and depths of 3 to 8). Logistic regression's best `C` sits on the edge of its grid, but scores were flat from `C`=1 upward, so the grid was not widened. Some saga fits stopped at their iteration limit without converging; none ranked near the top.
 
 ### 7.4 Untuned Against Tuned
 
-<!-- Mrgaj: untuned and tuned time-CV PR-AUC for each model, on the same folds. -->
+Table 7.2 scores each model before and after tuning on the same four folds, and on the calibration split. Before-tuning scores were first measured only on the calibration split, where failures are 43 times rarer, so each untuned model was rescored on the folds to make the comparison fair.
+
+*Table 7.2: PR-AUC before and after tuning.*
+
+| Model | Untuned, folds | Tuned, folds (std) | Gain on folds | Untuned, calib | Tuned, calib |
+|---|---|---|---|---|---|
+| LightGBM | 0.592 | **0.599** (0.032) | 0.007 | 0.1045 | **0.1183** |
+| XGBoost | 0.571 | 0.595 (0.029) | 0.024 | 0.1019 | 0.1114 |
+| Random forest | 0.577 | 0.581 (0.030) | 0.004 | 0.1045 | 0.1102 |
+| SVM | 0.459 | 0.551 (0.029) | 0.092 | 0.0336 | 0.0856 |
+| Decision tree | 0.527 | 0.548 (0.033) | 0.021 | 0.0701 | 0.0736 |
+| Logistic regression | 0.532 | 0.533 (0.015) | 0.001 | 0.0739 | 0.0750 |
+
+Only the SVM gained clearly more than the fold standard deviation: its starting kernel width (`gamma` of about 0.02) let the boundary bend too sharply, and every top setting used a much smaller value. For the other five models, tuning moved the fold score by less than one standard deviation.
 
 ### 7.5 Reruns and Widened Grids
 
-<!-- Mrgaj: the random forest and XGBoost reruns on the current data, and the widened LightGBM grid (calibration PR-AUC 0.1089 to 0.1183 with almost no change on the folds). -->
+Four searches were rerun after their first results:
+
+- **Random forest and XGBoost** were rerun on November 21 because they had used a copy of the modeling table from before the last SSD models were removed (170,205 training and 297,879 calibration windows, against 169,827 and 297,009), so their rows did not line up with the other models. Both grids were widened at the same time: the random forest's had capped depth at 8, which left the tuned forest below the untuned one, and XGBoost's had capped the number of trees at 150.
+- **LightGBM's** first search (20 draws) put `num_leaves` and `min_child_samples` on the edge of their ranges. The grid was widened and the search rerun with 100 draws. The fold score barely moved (0.5985 to 0.5987), but calibration PR-AUC rose from 0.1089 to 0.1183. Two models the folds cannot tell apart differ by 0.009 on the calibration split, which shows how noisy its 328 failures are.
+- **The decision tree's** leaf size landed on 100, the top of its first range, so the range was widened to 50 to 500. Larger leaves scored worse, and 100 held.
+- **The SVM's** first search (24 combinations) chose `C`=10 and `gamma`=0.001 at the edges of its grid (0.550). A second grid around them chose `C`=100 and `gamma`=0.0003 (0.551), with the top five settings within 0.004.
 
 ### 7.6 Comparison on the Calibration Split
 
-<!-- Mrgaj: the calibration comparison table, the paired bootstrap and the decision rule from Models/Comparison/MODEL COMPARISON.ipynb. -->
+The six tuned models were compared on the same 297,009 calibration windows in `Models/Comparison/MODEL COMPARISON.ipynb` (Table 7.3). Budgets follow Section 6.
 
+*Table 7.3: Tuned models on the calibration split.*
+
+| Model | PR-AUC (95% interval) | ROC-AUC | Precision @ 1 / 1k | Recall @ 10 / 1k | Recall @ rule's budget |
+|---|---|---|---|---|---|
+| LightGBM | **0.1183** (0.092 to 0.155) | 0.888 | 22.2% | **58.2%** | 72.3% |
+| XGBoost | 0.1114 (0.087 to 0.146) | **0.889** | **22.6%** | 55.8% | **72.9%** |
+| Random forest | 0.1102 (0.083 to 0.147) | 0.879 | 21.2% | 55.8% | 72.0% |
+| SVM | 0.0856 (0.062 to 0.116) | 0.881 | 14.8% | 50.0% | 68.6% |
+| Logistic regression | 0.0750 (0.052 to 0.106) | 0.888 | 14.8% | 45.4% | 67.7% |
+| Decision tree | 0.0736 (0.056 to 0.099) | 0.859 | 15.2% | 56.1% | 69.2% |
+| SMART 5 rule | 0.0073 | 0.731 | n/a | n/a | 50.3% |
+| Random | 0.0011 | 0.500 | 0.11% | 1.0% | 4.2% |
+
+The decision tree's budget figures are approximate, because many windows share a leaf's score and tie at the cut-off.
+
+**Paired bootstrap.** With only 328 failures, small gaps can be noise. We resampled the 297,009 windows with replacement 1,000 times and scored every model on the same draw. LightGBM's lead over XGBoost was 0.0068 (95% interval -0.0073 to 0.0219; it won 81.6% of draws) and over the random forest 0.0081 (-0.0116 to 0.0278; 78.0%). Both intervals include zero, so the three ensembles are statistically tied. Its lead over the SVM (0.0326, interval 0.0058 to 0.0628), logistic regression (0.0433) and the decision tree (0.0447) excludes zero in every case.
+
+**Decision rule.** Written before the bootstrap and tie-break were run: choose the model with the highest calibration PR-AUC if its margin over every other model excludes zero; otherwise break the tie on fold PR-AUC, which rests on 8,087 training failures rather than 328. LightGBM, XGBoost and the random forest were tied; on the folds they scored 0.5987, 0.5952 and 0.5806, so **LightGBM was chosen**. Its fold lead over XGBoost (0.0035) is also small against a fold standard deviation of about 0.03, so XGBoost would have been a defensible alternative.
 ## 8. Best Model
 
 Our best model is LightGBM, a gradient-boosted tree ensemble. This section reports how it was configured, how its probabilities were calibrated, and how it performed on the 2025 test year, which was scored once, after the model and its calibration were frozen. Why it outperformed the other models is discussed in Section 9.
@@ -267,7 +331,14 @@ The clearest weakness is drive models never seen in training. They make up 2.2% 
 
 ### 9.1 Why the Three Ensembles Tied
 
-<!-- Mrgaj: why LightGBM, XGBoost and the random forest came out statistically tied, and what tuning showed. -->
+LightGBM, XGBoost and the random forest finished within 0.009 PR-AUC of each other on the calibration split, and the bootstrap could not separate them (Section 7.6). Three things explain the tie.
+
+**They learn the same signal.** All three are tree ensembles on the same 40 inputs, so all three can split on whether a counter is above zero and combine S5 with S197 (Section 9.2). The signal itself is concentrated: S197 and S5 carry about 65% of LightGBM's permutation importance (Section 8). Once a model has captured those counters and their changes, there is little left in the inputs to separate a good ensemble from a slightly better one. The remaining errors are mostly silent failures that no SMART-based model sees (Section 9.3).
+
+**The calibration split is too small to rank them.** Its 328 failures give LightGBM a 95% interval of 0.092 to 0.155, wide enough to contain all three ensembles. The two LightGBM runs make the same point: tied on the folds (0.5985 and 0.5987), they differed by 0.009 on the calibration split, as much as the gap between the three ensembles.
+
+**Tuning found plateaus, not peaks.** For all three, the top settings scored within 0.002 to 0.003 of each other on the folds while spanning very different trees, depths and learning rates, and tuning moved each one by less than a fold standard deviation (0.004 to 0.024; Table 7.2). The untuned random forest and LightGBM already scored 0.1045 on the calibration split. Most of the ensembles' advantage therefore comes from the model family, not from the settings. Tuning mattered for only one model, the SVM, whose starting kernel width was badly chosen; for logistic regression it changed nothing (0.532 to 0.533), because a linear model has little to tune beyond the strength of its penalty.
+
 
 ### 9.2 Why the Tree Models Beat the Others
 
@@ -449,6 +520,8 @@ Tool: Claude (Anthropic).
 
 - **Code:** I used Claude only to review my code in `baselines/baseline_models.ipynb` and point out any gaps.
 - **Report, written by me:** section 7, except the logistic regression results in 7.4 and 7.5 and the note under the 7.4 table (see Tyler's entry). Claude proofread my sections and helped with formatting.
+- **Final code:** Claude helped review the final code.
+- **Final report:** Claude assisted with formatting and language.
 
 
 ## References
