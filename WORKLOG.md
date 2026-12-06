@@ -41,6 +41,19 @@ Forward-looking plans live in [WORKPLAN.md](WORKPLAN.md).
 ### Hashim Khan
 - **December 2: drafted my final report sections:** trimmed Section 5 by about a third (removed the split table that repeated 4.2, fixed the capacity table, added the Figure 5.1 caption, updated the test-split lines, pointed forward to permutation importance); wrote 9.2 (why the tree models beat the others); wrote Section 10, Future Work; updated Section 11 and added Tyler's modeling-phase rows to 11.4.
 
+### Mrgaj Iyer
+
+- **Drafted Section 7, Experiments, of `final_report.md`:** the evaluation
+  protocol, the six model families and why each was tried, each model's search
+  space and best settings (Table 7.1), untuned against tuned PR-AUC on the same
+  four folds and on calib (Table 7.2), the reruns and widened grids, and the
+  calibration-split comparison with the paired bootstrap and decision rule
+  (Table 7.3). Every number comes from the saved outputs of the six model
+  notebooks and `Models/Comparison/MODEL COMPARISON.ipynb`.
+- **Drafted Section 9.1, why the three ensembles tied:** they learn the same
+  concentrated signal, the calibration split's 328 failures are too few to rank
+  them, and tuning found flat plateaus rather than peaks.
+
 ## Week of November 16 to 22, 2026
 
 ### Tyler Katz
@@ -222,6 +235,31 @@ Forward-looking plans live in [WORKPLAN.md](WORKPLAN.md).
 
 - **November 13: reviewed the random forest notebook.** Found that the saved results did not match the notebook's own search, that the calib predictions had 297,879 rows instead of 297,009, and that `min_samples_leaf` sat on the edge of the grid. Also noted that the untuned and tuned models used different `class_weight` settings, and that the saved pipeline needs `build_features` defined before `joblib.load`.
 - **November 14: ran and pushed both notebooks** (commit `e91f0c0`). Random forest: time-CV 0.575, calib 0.0869. XGBoost: time-CV 0.593, calib 0.1251. Both ran on the older modeling table (297,879 calib rows), so Tyler reran them on the current table on November 21.
+
+### Mrgaj Iyer
+
+- **November 15: completed steps 1, 2, 3 and 5 of the code plan** for
+  logistic regression and LightGBM, following the structure of the decision
+  tree notebook (same `build_features`, time folds and four metrics).
+  - **Logistic regression** (`Models/Logistic_Regression/LOGISTIC
+    REGRESSION_v1.ipynb`): untuned model (`C=1`, balanced) with a signed log
+    before the scaler; grid search over `C`, penalty and solver (36
+    combinations, 88 minutes). Time-CV PR-AUC 0.532 untuned, **0.533** tuned
+    (`C=100`, l2, liblinear); calib 0.0739 untuned, **0.0750** tuned. Tuning
+    made no real difference.
+  - **LightGBM** (`Models/LightGBM/LIGHTGBM_v1.ipynb`): untuned model on
+    default settings, with `subsample_freq=1` so the search's `subsample`
+    values take effect; randomized search with 20 draws. Time-CV PR-AUC 0.592
+    untuned, **0.5985** tuned; calib 0.1045 untuned, **0.1089** tuned.
+  - Both notebooks score the untuned model on the same four time folds after
+    6.1, and score the tuned model once on calib, saving
+    `lr_calib_preds.csv` and `lgbm_calib_preds.csv`. Saved models are in
+    `Models/artifacts/` (scikit-learn 1.6.1).
+  - **Added `lightgbm` to `requirements.txt`.**
+  - Known warnings: "Unknown solver options: iprint" on the lbfgs fits, from
+    scikit-learn 1.6.1 running with a newer SciPy, which does not change the
+    fits; and "max_iter was reached" on some saga fits, none of which ranked
+    near the top.
 
 ## Week of November 2 to 8, 2026
 
