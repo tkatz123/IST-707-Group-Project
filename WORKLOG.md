@@ -33,10 +33,39 @@ Forward-looking plans live in [WORKPLAN.md](WORKPLAN.md).
   what the evidence cannot support. Every number in sections 8 and 9 comes
   from the saved outputs of `final_evaluation.ipynb`,
   `feature_importance.ipynb`, `LIGHTGBM_v1.ipynb` and `test_results.csv`.
+- **December 5: reviewed the full report** once Hashim's and Mrgaj's sections
+  were in, and wrote Section 12, Conclusion, from the results in Sections 8
+  and 9.
+- **Fixed five gaps from the review:** added 8.5, Which Inputs the Model
+  Relies On (permutation importance from `feature_importance.ipynb`, Figure
+  8.3), and pointed the three "Section 8" references and a new 5.3 note at
+  it; removed the 5.1 split table that repeated 4.2 and updated the "test held
+  out" lines in Sections 5 and 6; corrected "seven places" to six; cut the
+  11.3 claim about an age-relative feature no model uses; and deleted a
+  leftover comment above 11.4.
+- **Cut the report for length:** prose outside tables, references and the AI
+  use section went from about 9,430 to about 5,590 words, keeping every table,
+  all four figures and all 11 citations. One suggestion dropped from 10.2
+  (features that describe a drive without naming its model), since the model
+  already uses vendor, capacity and age.
+- **Audited every number and citation** in Sections 1 to 12 against the
+  notebook outputs, `documents/data_card.md`, the README, or a recomputation
+  from `data/modeling/`. Three corrected: Table 9.2's 3-to-4-year failures per
+  1,000 windows (1.06 to 1.05), drives a day (236,000 to 235,000), and 6.3's
+  "about 12 times better than random", restated as precision (1.3% against
+  0.11%) because PR-AUC is only 6.6 times random. All 11 references are cited.
+- **Built the final slides:** 11 slides for about 10 minutes, every number from
+  the final report, with speaker notes naming the presenter for each slide
+  (Tyler 1, 2, 6, 7, 9 and 11; Hashim 3, 8 and 10; Mrgaj 4 and 5).
+- **Rewrote my entry in the report's AI use section** to cover the full
+  project.
 - **AI use this week, for the disclosure:** at my request, Claude trimmed
   sections 1 to 4, wrote the 4.2 feature paragraph, Changes Since the
   Midterm, Section 8 and sections 9.3 to 9.6, restructured the headings, and
-  drafted the Section 11 rows.
+  drafted the Section 11 rows. On December 5 it also wrote the Conclusion,
+  made the five gap fixes including 8.5, cut the report for length, ran the
+  number and citation audit, built the slide deck, and drafted my AI use
+  entry.
 
 ### Hashim Khan
 - **December 2: drafted my final report sections:** trimmed Section 5 by about a third (removed the split table that repeated 4.2, fixed the capacity table, added the Figure 5.1 caption, updated the test-split lines, pointed forward to permutation importance); wrote 9.2 (why the tree models beat the others); wrote Section 10, Future Work; updated Section 11 and added Tyler's modeling-phase rows to 11.4.
