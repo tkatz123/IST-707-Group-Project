@@ -464,9 +464,9 @@ Tool: Claude (Anthropic), used through Claude Code.
 
 - Tool: Claude (Anthropic), used through Claude Code.
 
-- **EDA Notebook**: Claude helped debug code and helped make the notebook look aesthetically better. It helped make the graphs look more organized and color coded them. It was also used to derive meaningful information from the results.
+- **EDA Notebook**: Claude helped debug code and helped make the notebook look aesthetically better. It helped make the graphs look more organized and color-coded them. It was also used to derive meaningful information from the results.
 
-- **Report, written by me**: It proofread my part to make sure English language was followed, no grammatical error or spelling mistakes were made. It also cross checked the balues in the report with the ones in the notebook.
+- **Report, written by me**: It proofread my part to make sure the English was correct, with no grammatical errors or spelling mistakes. It also cross-checked the values in the report with the ones in the notebook.
 
 ### Mrgaj Iyer
 
