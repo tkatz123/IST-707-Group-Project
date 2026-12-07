@@ -63,19 +63,21 @@ The data has limits. It comes from one company's fleet, so results may not trans
 
 The EDA (`eda/EDA_HDD_Failure.ipynb`) uses only the training and calibration splits. Random down-sampling leaves each class's readings unbiased, so within-class comparisons use train, while real-world failure rates use calibration, which keeps the natural rate. Because most SMART counters are zero for most drives, we used non-parametric and exact methods: χ² tests, Spearman correlation, Kruskal–Wallis, Wilcoxon signed-rank, and Wilson and Poisson intervals.
 
-### 5.1 Class Imbalance and Prior Shift
+### 5.1 Analysis 1: Class Imbalance and Prior Shift
 
-Train has 1 failure per 20 healthy windows (4.76%), calibration 1 in 905 (0.110%), a 43× gap. Undoing the sampling (each kept healthy window stands for about 36) gives a train-period rate of 0.139%, close to calibration's, so sampling causes most of the gap. Accuracy is therefore useless (predicting "healthy" scores about 99.9%), and a model trained at 20:1 over-predicts failure, so we rank with PR-AUC and recalibrate on the calibration split.
+How rare failure is decides which metrics mean anything and whether predicted probabilities can be trusted. Train has 1 failure per 20 healthy windows (4.76%), calibration 1 in 905 (0.110%), a 43× gap. Undoing the sampling (each kept healthy window stands for about 36) gives a train-period rate of 0.139%, close to calibration's, so sampling causes most of the gap. Accuracy is therefore useless (predicting "healthy" scores about 99.9%), and a model trained at 20:1 over-predicts failure, so we rank with PR-AUC and recalibrate on the calibration split.
 
 ### 5.2 Analysis 2: Who Fails? Manufacturer, Model and Age
 
-On the calibration split, HGST drives fail at 2.61% a year, about 3× WDC's 0.85%, with an interval that overlaps no other vendor's. Across the 15 models with at least 5,000 windows, failure depends on the model (χ² = 113.9, dof = 14, p ≈ 10⁻¹⁷), but weakly (Cramér's V = 0.020). Because failure varies by vendor, a model could learn brand instead of health (Section 8.4). Failure does not follow the classic reliability curve: 0.92% a year in year one, 0.68% in year two, a peak of 3.56% at 5 to 6 years, then 1.48% at 7 to 8 and 0.88% at 8 to 10. By capacity:
+Whether failure depends on the manufacturer, the model or the drive's age tells us which descriptors a model should see, and which could mislead it. On the calibration split, HGST drives fail at 2.61% a year, about 3× WDC's 0.85%, with an interval that overlaps no other vendor's. Across the 15 models with at least 5,000 windows, failure depends on the model (χ² = 113.9, dof = 14, p ≈ 10⁻¹⁷), but weakly (Cramér's V = 0.020). Because failure varies by vendor, a model could learn brand instead of health (Section 8.4). Failure does not follow the classic reliability curve: 0.92% a year in year one, 0.68% in year two, a peak of 3.56% at 5 to 6 years, then 1.48% at 7 to 8 and 0.88% at 8 to 10. By capacity:
 
 | Capacity | 8 TB | 12 TB | 14 TB | 16 TB | 22 TB |
 |---|---|---|---|---|---|
 | AFR | 1.46% | 2.21% | 1.67% | **0.83%** | 1.27% |
 
 ### 5.3 Analysis 3: SMART Signatures of Failing vs Healthy Drives
+
+Comparing how often each SMART counter is non-zero in failing and healthy drives shows which readings carry a warning, and how far a simple threshold rule can go.
 
 | Attribute | % non-zero, healthy | % non-zero, failed | Odds ratio (95% CI) |
 |---|---:|---:|---:|
