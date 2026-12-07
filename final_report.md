@@ -443,8 +443,6 @@ The model catches 98.0% of warned failures, and 95.7% of its misses gave no warn
 
 ## AI Use Disclosure
 
-This course allows AI tools as long as every use is documented. Uses are listed below by team member. Every number in AI-assisted text was checked against the notebooks' saved outputs or the pipeline's output, and each of us can explain the work listed under our name.
-
 ### Tyler Katz
 
 Tool: Claude (Anthropic), used through Claude Code.
