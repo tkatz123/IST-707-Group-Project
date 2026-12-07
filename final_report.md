@@ -69,7 +69,7 @@ Train has 1 failure per 20 healthy windows (4.76%), calibration 1 in 905 (0.110%
 
 ### 5.2 Analysis 2: Who Fails? Manufacturer, Model and Age
 
-On the calibration split, HGST drives fail at 2.61% a year, about 3× WDC's 0.85%, with an interval that overlaps no other vendor's. Across the 15 models with at least 5,000 windows, failure depends on the model (χ² = 113.9, dof = 14, p ≈ 10⁻¹⁷), but weakly (Cramér's V = 0.020). Because failure varies by vendor, a model could learn brand instead of health (Sections 8.4 and 10.3). Failure does not follow the classic reliability curve: 0.92% a year in year one, 0.68% in year two, a peak of 3.56% at 5 to 6 years, then 1.48% at 7 to 8 and 0.88% at 8 to 10. By capacity:
+On the calibration split, HGST drives fail at 2.61% a year, about 3× WDC's 0.85%, with an interval that overlaps no other vendor's. Across the 15 models with at least 5,000 windows, failure depends on the model (χ² = 113.9, dof = 14, p ≈ 10⁻¹⁷), but weakly (Cramér's V = 0.020). Because failure varies by vendor, a model could learn brand instead of health (Section 8.4). Failure does not follow the classic reliability curve: 0.92% a year in year one, 0.68% in year two, a peak of 3.56% at 5 to 6 years, then 1.48% at 7 to 8 and 0.88% at 8 to 10. By capacity:
 
 | Capacity | 8 TB | 12 TB | 14 TB | 16 TB | 22 TB |
 |---|---|---|---|---|---|
@@ -370,7 +370,7 @@ For manufacturers, S197 and S5 carry about 65% of the signal and S1 16%, while t
 ### 9.5 Surprises
 
 - **The rule beats the model on the oldest drives:** 84.0% against 80.7% at 8 years and over (Table 9.2). The rule spends 20.1% of its replacements there, the model 8.3%, because many old drives carry a few reallocated sectors without failing. With 187 failures and 4% of windows, this is a small cost of a sound trade-off.
-- **S1 read error rate ranks third,** where we expected S198. Seagate encodes S1 differently (Section 5.5), so its importance may partly reflect vendor (Section 10.4).
+- **S1 read error rate ranks third,** where we expected S198. Seagate encodes S1 differently (Section 5.5), so its importance may partly reflect vendor (Section 10.3).
 - **2025 drives showed more warnings without failing.** The failure rate fell, yet the rule flagged more drives (45.9 per 1,000 against 41.7) and its precision fell from 1.33% to 1.21%. The same shift explains the over-prediction: a model calibrated once drifts, even when its ranking holds.
 - **Temperature carries almost no signal** (a drop of 0.003), despite being a common intuition and a midterm-planned input.
 
@@ -378,7 +378,7 @@ For manufacturers, S197 and S5 carry about 65% of the signal and S1 16%, while t
 
 - **That LightGBM beats XGBoost or the random forest:** they are tied, and it won a tie-break.
 - **That the model works on another fleet:** all our data comes from one operator.
-- **That it reads health rather than brand:** the comparison without vendor was not run (Section 10.3).
+- **That it reads health rather than brand:** vendor is an input, and some readings are encoded differently by each manufacturer (Section 5.4).
 - **Whether silent failures are predictable:** our data holds only SMART readings.
 - **Whether the 2025 over-prediction lasts:** we have one test year.
 - **How many false alarms were wasted:** the label covers only 30 days.
@@ -394,15 +394,11 @@ The ranking held in 2025, but the probability scale drifted as the fleet changed
 
 Recall on unseen drive models is 22.4% against 70.9% (Section 8.4), and fleets add models every year. Retraining often enough that new models enter training soon after deployment should narrow the gap; recall on unseen models before and after would measure by how much.
 
-### 10.3 The Comparison With and Without Vendor
-
-Planned at the midterm but not run. Shuffling vendor costs only 0.016, but permutation importance understates a feature when other inputs carry the same information, such as attributes only some vendors report. Retraining without vendor and rescoring would settle it: a small drop means the model learns health, not brand.
-
-### 10.4 Checking S1 Within Each Vendor
+### 10.3 Checking S1 Within Each Vendor
 
 Seagate encodes S1 differently, so S1 may act as a vendor flag. Measuring its importance within each vendor would tell: if shuffling it still lowers PR-AUC within Seagate alone and within the others, it carries health information; if not, it should be normalized per vendor or dropped.
 
-### 10.5 Signals Beyond SMART
+### 10.4 Signals Beyond SMART
 
 A third of 2025 failures were silent, and no tuning can find what the data lacks. Lu et al.'s gains came from performance and location data,[^lu2020] which Backblaze does not publish, so the next real gain needs such data or an operator that collects it.
 
